@@ -6,37 +6,27 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use log::{error, info, warn};
-use prop_rs_android::sys_prop;
 use std::{path::Path, time::Instant};
 
-const DYNAMIC_PARTITIONS_PROP: &str = "ro.boot.dynamic_partitions";
-const POWERCTL_PROP: &str = "sys.powerctl";
-const FASTBOOTD_REBOOT_COMMAND: &str = "reboot,fastboot";
-
-fn property_value_is_true(value: Option<&str>) -> bool {
-    let Some(value) = value else {
-        return false;
-    };
-
-    value == "1"
-        || value.eq_ignore_ascii_case("true")
-        || value.eq_ignore_ascii_case("y")
-        || value.eq_ignore_ascii_case("yes")
-        || value.eq_ignore_ascii_case("on")
-}
-
 fn request_fastbootd_reboot() -> Result<()> {
-    sys_prop::init().context("Failed to initialize system property API")?;
-
     // Android init redirects reboot,fastboot to bootloader fastboot without dynamic partitions.
     anyhow::ensure!(
-        property_value_is_true(sys_prop::get(DYNAMIC_PARTITIONS_PROP).as_deref()),
+        matches!(
+            utils::getprop("ro.boot.dynamic_partitions").as_deref(),
+            Some("1" | "y" | "yes" | "on" | "true")
+        ),
         "Fastbootd rescue requires dynamic partitions"
     );
 
     warn!("fastbootd rescue requested, rebooting through Android init");
-    sys_prop::set(POWERCTL_PROP, FASTBOOTD_REBOOT_COMMAND, false)
-        .context("Failed to request fastbootd reboot")?;
+    // SAFETY: Both C string literals are NUL-terminated and valid throughout the call.
+    let ret = unsafe {
+        libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
+    };
+    anyhow::ensure!(
+        ret == 0,
+        "Failed to set sys.powerctl to reboot,fastboot ({ret})"
+    );
     Ok(())
 }
 
@@ -46,22 +36,13 @@ pub fn on_post_fs_data() -> Result<()> {
         return Ok(());
     }
 
-    // Finalize early input and apply forced features before checking for rescue.
     ksucalls::report_post_fs_data();
 
     match ksucalls::check_kernel_fastbootd() {
-        Ok(true) => match crate::feature::is_fastbootd_rescue_enabled() {
-            Ok(true) => match request_fastbootd_reboot() {
-                Ok(()) => return Ok(()),
-                Err(error) => {
-                    error!("fastbootd rescue failed, continue normal boot: {error:#}");
-                }
-            },
-            Ok(false) => {
-                warn!("fastbootd rescue requested while disabled, continue normal boot");
-            }
+        Ok(true) => match request_fastbootd_reboot() {
+            Ok(()) => return Ok(()),
             Err(error) => {
-                error!("failed to read fastbootd rescue state, continue normal boot: {error:#}");
+                error!("fastbootd rescue failed, continue normal boot: {error:#}");
             }
         },
         Ok(false) => {}
