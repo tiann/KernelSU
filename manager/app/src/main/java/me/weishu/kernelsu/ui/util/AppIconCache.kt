@@ -3,7 +3,9 @@ package me.weishu.kernelsu.ui.util
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Process
+import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
 import android.util.LruCache
@@ -15,6 +17,7 @@ import me.weishu.kernelsu.ui.util.AppIconCache.getMainUserId
 import me.zhanghai.android.appiconloader.AppIconLoader
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * Remap the uid to the non-profile user possible to avoid SecurityException
@@ -92,33 +95,57 @@ object AppIconCache {
         }
     }
 
-    private fun buildKey(applicationInfo: ApplicationInfo, size: Int): String {
-        return "${applicationInfo.packageName}:${applicationInfo.uid}:${applicationInfo.sourceDir}:${size}"
+    private fun buildKey(applicationInfo: ApplicationInfo, size: Int, withShadow: Boolean = true): String {
+        return "${applicationInfo.packageName}:${applicationInfo.uid}:${applicationInfo.sourceDir}:$size:$withShadow"
     }
 
-    fun getCached(applicationInfo: ApplicationInfo, size: Int): Bitmap? {
-        val key = buildKey(applicationInfo, size)
+    fun getCached(applicationInfo: ApplicationInfo, size: Int, withShadow: Boolean = true): Bitmap? {
+        val key = buildKey(applicationInfo, size, withShadow)
         return lruCache.get(key)?.takeIf { !it.isRecycled }
     }
 
     /**
-     * Load icon bitmap using AppIconLoader with cross-profile fallback.
+     * Load icon bitmap with cross-profile fallback.
      * Called on IO thread, returns a software bitmap.
      */
-    private fun loadIconBitmap(context: Context, applicationInfo: ApplicationInfo, size: Int): Bitmap {
-        val loader = iconLoaders.getOrPut(size) {
-            AppIconLoader(size, false, context.applicationContext)
+    private fun loadIconBitmap(
+        context: Context,
+        applicationInfo: ApplicationInfo,
+        size: Int,
+        withShadow: Boolean = true,
+    ): Bitmap {
+        fun load(info: ApplicationInfo): Bitmap {
+            if (withShadow) {
+                val loader = iconLoaders.getOrPut(size) { AppIconLoader(size, false, context.applicationContext) }
+                return loader.loadIcon(info)
+            }
+
+            val packageManager = context.packageManager
+            val icon = packageManager.getUserBadgedIcon(
+                info.loadUnbadgedIcon(packageManager), UserHandle.getUserHandleForUid(info.uid),
+            )
+            val width = icon.intrinsicWidth.takeIf { it > 0 } ?: size
+            val height = icon.intrinsicHeight.takeIf { it > 0 } ?: size
+            val scale = size.toFloat() / maxOf(width, height)
+            val bitmap = Bitmap.createBitmap(
+                (width * scale).roundToInt().coerceAtLeast(1),
+                (height * scale).roundToInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            icon.setBounds(0, 0, bitmap.width, bitmap.height)
+            icon.draw(Canvas(bitmap))
+            return bitmap
         }
 
         return if (isOtherProfileGroupUser(applicationInfo.uid)) {
-            loader.loadIcon(applicationInfo.withMainUserUid(context))
+            load(applicationInfo.withMainUserUid(context))
         } else {
             try {
-                loader.loadIcon(applicationInfo)
+                load(applicationInfo)
             } catch (_: SecurityException) {
                 Log.d(TAG, "SecurityException loading icon for userId ${userId(applicationInfo.uid)}, retrying with main user uid")
                 markOtherProfileGroupUser(applicationInfo.uid)
-                loader.loadIcon(applicationInfo.withMainUserUid(context))
+                load(applicationInfo.withMainUserUid(context))
             }
         }
     }
@@ -141,8 +168,13 @@ object AppIconCache {
         return bitmap
     }
 
-    suspend fun loadIcon(context: Context, applicationInfo: ApplicationInfo, size: Int): Bitmap {
-        val key = buildKey(applicationInfo, size)
+    suspend fun loadIcon(
+        context: Context,
+        applicationInfo: ApplicationInfo,
+        size: Int,
+        withShadow: Boolean = true,
+    ): Bitmap {
+        val key = buildKey(applicationInfo, size, withShadow)
 
         lruCache.get(key)?.let {
             if (!it.isRecycled) return it
@@ -156,7 +188,7 @@ object AppIconCache {
             }
 
             withContext(Dispatchers.IO) {
-                val bitmap = loadIconBitmap(context, applicationInfo, size)
+                val bitmap = loadIconBitmap(context, applicationInfo, size, withShadow)
 
                 val gpuBitmap = try {
                     bitmap.copy(Bitmap.Config.HARDWARE, false)?.also {

@@ -14,6 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.itos.coui.switch.Switch as CouiSwitch
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
 
 @Composable
 fun ExpressiveSwitch(
@@ -25,7 +28,24 @@ fun ExpressiveSwitch(
     colors: SwitchColors = expressiveSwitchColors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     showThumbIcon: Boolean = true,
+    onDragCheckedChange: ((Boolean) -> Unit)? = null,
+    loading: Boolean = false,
+    loadingDescription: String? = null,
 ) {
+    if (LocalUiStyle.current == UiStyle.Coui) {
+        CouiSwitch(
+            modifier = modifier,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            onDragCheckedChange = onDragCheckedChange,
+            loading = loading,
+            loadingDescription = loadingDescription,
+        )
+        return
+    }
+
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,

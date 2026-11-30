@@ -12,33 +12,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
+import me.weishu.kernelsu.ui.component.material.ManagerNextIcon
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
+import me.weishu.kernelsu.ui.component.material.ManagerLargeTopAppBar
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarScrollBehavior
 import me.weishu.kernelsu.ui.component.material.SegmentedCheckboxItem
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedDropdownItem
@@ -47,6 +48,8 @@ import me.weishu.kernelsu.ui.component.material.SegmentedRadioItem
 import me.weishu.kernelsu.ui.component.material.SnackBarHost
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
+import me.weishu.kernelsu.ui.component.material.managerVerticalScroll
+import me.weishu.kernelsu.ui.component.material.rememberManagerTopBarScrollBehavior
 import me.weishu.kernelsu.ui.util.LkmSelection
 
 /**
@@ -59,9 +62,11 @@ internal fun InstallScreenMaterial(
     actions: InstallScreenActions,
     snackBarHost: SnackbarHostState,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberManagerTopBarScrollBehavior()
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
 
     ExpressiveScaffold(
+        topBarScrollBehavior = scrollBehavior,
         topBar = {
             TopBar(
                 onBack = actions.onBack,
@@ -73,10 +78,9 @@ internal fun InstallScreenMaterial(
     ) { innerPadding ->
         Column(
             modifier = Modifier
-                .padding(innerPadding)
                 .fillMaxHeight()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .verticalScroll(rememberScrollState()),
+                .managerVerticalScroll(rememberScrollState(), Modifier.padding(innerPadding)),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             SelectInstallMethod(
@@ -111,7 +115,11 @@ internal fun InstallScreenMaterial(
                                 "${stringResource(R.string.install_select_partition)} (${uiState.slotSuffix})"
                             },
                             onItemSelected = actions.onSelectPartition,
-                            icon = Icons.Filled.Edit
+                            icon = if (useCoui) {
+                                ImageVector.vectorResource(R.drawable.manager_coui_install_partition)
+                            } else {
+                                Icons.Filled.Edit
+                            },
                         )
                     }
                     if (uiState.canForceBackup) add {
@@ -126,7 +134,11 @@ internal fun InstallScreenMaterial(
                         SegmentedListItem(
                             leadingContent = {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.DriveFileMove,
+                                    if (useCoui) {
+                                        ImageVector.vectorResource(R.drawable.manager_coui_install_local_lkm)
+                                    } else {
+                                        Icons.AutoMirrored.Filled.DriveFileMove
+                                    },
                                     null
                                 )
                             },
@@ -150,7 +162,7 @@ internal fun InstallScreenMaterial(
                                         )
                                     }
                                 } else {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                    ManagerNextIcon()
                                 }
                             },
                             onClick = actions.onUploadLkm
@@ -241,6 +253,7 @@ private fun SelectInstallMethod(
                         title = stringResource(option.label),
                         summary = option.summary,
                         selected = option.javaClass == state.installMethod?.javaClass,
+                        highlightSelected = false,
                         onClick = { onClick(option) }
                     )
                 }
@@ -252,9 +265,9 @@ private fun SelectInstallMethod(
 @Composable
 private fun TopBar(
     onBack: () -> Unit = {},
-    scrollBehavior: TopAppBarScrollBehavior? = null
+    scrollBehavior: ManagerTopBarScrollBehavior? = null
 ) {
-    LargeFlexibleTopAppBar(
+    ManagerLargeTopAppBar(
         title = { Text(stringResource(R.string.install)) },
         navigationIcon = {
             TopBarBackButton(onClick = onBack)

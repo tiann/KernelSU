@@ -10,6 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.itos.coui.shape.CouiShape
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
+
+private val couiStatusTagShape = CouiShape(6.dp)
 
 @Composable
 fun StatusTagMaterial(
@@ -23,7 +28,7 @@ fun StatusTagMaterial(
             .padding(end = 4.dp)
             .background(
                 color = backgroundColor,
-                shape = RoundedCornerShape(4.dp)
+                shape = if (LocalUiStyle.current == UiStyle.Coui) couiStatusTagShape else RoundedCornerShape(4.dp)
             )
     ) {
         Text(

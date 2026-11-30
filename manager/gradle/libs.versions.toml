@@ -18,6 +18,7 @@ ndk = "29.0.14206865"
 libsu = "6.0.0"
 apksign = "1.4"
 miuix = "0.9.4"
+coui = "0.0.1-alpha23"
 okhttp = "5.5.0"
 hiddenapibypass = "6.1"
 appiconloader = "1.5.0"
@@ -79,6 +80,7 @@ miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.re
 miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
 miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
+coui-material3 = { module = "com.github.itoseo.coui-kit:coui-material3", version.ref = "coui" }
 
 okhttp = { module = "com.squareup.okhttp3:okhttp" }
 okhttp-bom = { module = "com.squareup.okhttp3:okhttp-bom", version.ref = "okhttp" }

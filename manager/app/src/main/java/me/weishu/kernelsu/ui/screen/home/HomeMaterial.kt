@@ -10,19 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.FilterList
@@ -37,39 +31,37 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.KernelVersion
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
+import me.weishu.kernelsu.ui.component.ManagerPageScaffold
 import me.weishu.kernelsu.ui.component.WarningLevel
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
-import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
+import me.weishu.kernelsu.ui.component.material.ManagerNextIcon
+import me.weishu.kernelsu.ui.component.material.ManagerPlainListItem
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedListItem
 import me.weishu.kernelsu.ui.component.material.TonalCard
-import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
 import me.weishu.kernelsu.ui.component.rebootlistpopup.RebootListPopup
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
 
@@ -79,18 +71,12 @@ fun HomePagerMaterial(
     actions: HomeActions,
     bottomInnerPadding: Dp,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-
-    ExpressiveScaffold(
-        topBar = { TopBar(scrollBehavior = scrollBehavior) },
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-    ) { innerPadding ->
+    ManagerPageScaffold(
+        title = stringResource(R.string.app_name),
+        actions = { RebootListPopup() },
+    ) { contentModifier ->
         Column(
-            modifier = Modifier
-                .padding(innerPadding)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+            modifier = contentModifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             if (state.checkUpdateEnabled) {
@@ -179,19 +165,6 @@ private fun UpdateCard(
 }
 
 @Composable
-private fun TopBar(
-    scrollBehavior: TopAppBarScrollBehavior? = null
-) {
-    LargeFlexibleTopAppBar(
-        title = { Text(stringResource(R.string.app_name)) },
-        actions = { RebootListPopup() },
-        colors = expressiveTopAppBarColors(),
-        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        scrollBehavior = scrollBehavior
-    )
-}
-
-@Composable
 private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
@@ -208,6 +181,8 @@ private fun StatusCard(
         val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
 
         val statusIcon = when {
+            ksuActive && LocalUiStyle.current == UiStyle.Coui ->
+                ImageVector.vectorResource(R.drawable.manager_coui_working)
             ksuActive -> Icons.Rounded.CheckCircle
             notInstalled -> Icons.Rounded.Warning
             else -> Icons.Rounded.Block
@@ -263,13 +238,12 @@ private fun StatusCard(
                 }
             }
         ) {
-            ListItem(
+            ManagerPlainListItem(
                 modifier = Modifier,
                 leadingContent = {
                     Icon(statusIcon, contentDescription = statusTitle)
                 },
                 trailingContent = statusTrailing,
-                overlineContent = null,
                 supportingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -361,6 +335,7 @@ private fun SupportLinks(
     modifier: Modifier = Modifier,
 ) {
     val learnMoreUrl = stringResource(R.string.home_learn_kernelsu_url)
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
 
     SegmentedColumn(modifier = modifier.fillMaxWidth()) {
         item {
@@ -369,9 +344,14 @@ private fun SupportLinks(
                 headlineContent = { Text(stringResource(R.string.home_support_title)) },
                 supportingContent = { Text(stringResource(R.string.home_support_content)) },
                 leadingContent = {
-                    Icon(Icons.Filled.VolunteerActivism, stringResource(R.string.home_support_title))
+                    val icon = if (useCoui) {
+                        ImageVector.vectorResource(R.drawable.manager_coui_support)
+                    } else {
+                        Icons.Filled.VolunteerActivism
+                    }
+                    Icon(icon, stringResource(R.string.home_support_title))
                 },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                trailingContent = { ManagerNextIcon() },
             )
         }
         item {
@@ -380,9 +360,14 @@ private fun SupportLinks(
                 headlineContent = { Text(stringResource(R.string.home_learn_kernelsu)) },
                 supportingContent = { Text(stringResource(R.string.home_click_to_learn_kernelsu)) },
                 leadingContent = {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.home_learn_kernelsu))
+                    val icon = if (useCoui) {
+                        ImageVector.vectorResource(R.drawable.manager_coui_learn)
+                    } else {
+                        Icons.AutoMirrored.Filled.MenuBook
+                    }
+                    Icon(icon, stringResource(R.string.home_learn_kernelsu))
                 },
-                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                trailingContent = { ManagerNextIcon() },
             )
         }
     }
@@ -393,17 +378,23 @@ private fun InfoCard(
     systemInfo: SystemInfo,
     modifier: Modifier = Modifier,
 ) {
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
+
     @Composable
     fun InfoCardItem(
         icon: ImageVector,
         label: String,
         content: String,
         modifier: Modifier = Modifier,
+        couiIcon: Int? = null,
     ) {
         SegmentedListItem(
             modifier = modifier,
             headlineContent = { Text(text = label, style = MaterialTheme.typography.bodyLarge) },
-            leadingContent = { Icon(imageVector = icon, contentDescription = label) },
+            leadingContent = {
+                val displayIcon = if (useCoui && couiIcon != null) ImageVector.vectorResource(couiIcon) else icon
+                Icon(imageVector = displayIcon, contentDescription = label)
+            },
             supportingContent = {
                 Text(
                     text = content,
@@ -436,6 +427,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.Tag,
+                    couiIcon = R.drawable.manager_coui_manager_version,
                     label = stringResource(R.string.home_manager_version),
                     content = systemInfo.managerVersion,
                 )
@@ -443,6 +435,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.DeveloperBoard,
+                    couiIcon = R.drawable.manager_coui_kernel_version,
                     label = stringResource(R.string.home_kernel),
                     content = systemInfo.kernelVersion,
                 )
@@ -450,6 +443,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.Smartphone,
+                    couiIcon = R.drawable.manager_coui_device_model,
                     label = stringResource(R.string.home_device_model),
                     content = systemInfo.deviceModel,
                 )
@@ -457,6 +451,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.Fingerprint,
+                    couiIcon = R.drawable.manager_coui_fingerprint,
                     label = stringResource(R.string.home_fingerprint),
                     content = systemInfo.fingerprint,
                 )
@@ -466,6 +461,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.Security,
+                    couiIcon = R.drawable.manager_coui_selinux,
                     label = stringResource(R.string.home_selinux_status),
                     content = selinuxDisplay,
                 )
@@ -473,6 +469,7 @@ private fun InfoCard(
             item {
                 InfoCardItem(
                     icon = Icons.Filled.FilterList,
+                    couiIcon = R.drawable.manager_coui_seccomp,
                     label = stringResource(R.string.home_seccomp_status),
                     content = seccompDisplay,
                 )

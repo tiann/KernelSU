@@ -57,15 +57,14 @@ import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -73,29 +72,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.theme.CouiTheme
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.weishu.kernelsu.R
+import com.itos.coui.slider.Slider as CouiSlider
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
 import me.weishu.kernelsu.ui.component.material.ExpressiveToggleButton
+import me.weishu.kernelsu.ui.component.material.ManagerLargeTopAppBar
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedDropdownItem
 import me.weishu.kernelsu.ui.component.material.SegmentedSwitchItem
 import me.weishu.kernelsu.ui.component.material.TonalCard
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
+import me.weishu.kernelsu.ui.component.material.rememberManagerOverscrollEffect
+import me.weishu.kernelsu.ui.component.material.rememberManagerTopBarScrollBehavior
 import me.weishu.kernelsu.ui.theme.ColorMode
 import me.weishu.kernelsu.ui.theme.keyColorOptions
+import me.weishu.kernelsu.ui.theme.nativeCouiColorScheme
 import me.weishu.kernelsu.ui.theme.rememberKernelSUColorScheme
 import kotlin.math.roundToInt
 
@@ -103,18 +115,25 @@ import kotlin.math.roundToInt
 fun ColorPaletteScreenMaterial(
     state: ColorPaletteUiState,
     actions: ColorPaletteScreenActions,
+    predictiveBackLoading: Boolean,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberManagerTopBarScrollBehavior()
     val uiState = state.uiState
-    val currentColorMode = state.currentColorMode
-    val currentKeyColor = uiState.keyColor
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
+    val currentColorMode = if (useCoui) {
+        ColorMode.fromValue(state.currentColorMode.toNonMonetMode())
+    } else {
+        state.currentColorMode
+    }
+    val currentKeyColor = if (useCoui) uiState.couiKeyColor else uiState.keyColor
     val colorStyle = state.currentPaletteStyle
     val colorSpec = state.currentColorSpec
     val haptic = LocalHapticFeedback.current
 
     ExpressiveScaffold(
+        topBarScrollBehavior = scrollBehavior,
         topBar = {
-            LargeFlexibleTopAppBar(
+            ManagerLargeTopAppBar(
                 navigationIcon = {
                     TopBarBackButton(onClick = actions.onBack)
                 },
@@ -134,13 +153,15 @@ fun ColorPaletteScreenMaterial(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
+                .then(if (useCoui) Modifier else Modifier.padding(paddingValues))
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            verticalArrangement = Arrangement.spacedBy(13.dp)
+            contentPadding = if (useCoui) paddingValues else PaddingValues(0.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+            overscrollEffect = rememberManagerOverscrollEffect(),
         ) {
-            item {
+            if (!useCoui) item {
                 ThemePreviewCard(
-                    keyColor = currentKeyColor,
+                    keyColor = uiState.keyColor,
                     isDark = isDark,
                     isAmoled = isAmoled,
                     paletteStyle = colorStyle,
@@ -148,40 +169,19 @@ fun ColorPaletteScreenMaterial(
                 )
             }
 
-            item {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item {
-                        ColorButtonMaterial(
-                            color = Color.Unspecified,
-                            isSelected = currentKeyColor == 0,
-                            isDark = isDark,
-                            isAmoled = isAmoled,
-                            paletteStyle = colorStyle,
-                            colorSpec = colorSpec,
-                            onClick = {
-                                actions.onSetKeyColor(0)
-                            }
-                        )
-                    }
-
-                    items(keyColorOptions) { color ->
-                        ColorButtonMaterial(
-                            color = Color(color),
-                            isSelected = currentKeyColor == color,
-                            isDark = isDark,
-                            isAmoled = isAmoled,
-                            paletteStyle = colorStyle,
-                            colorSpec = colorSpec,
-                            onClick = {
-                                actions.onSetKeyColor(color)
-                            }
-                        )
-                    }
-                }
+            item(key = "color_presets") {
+                ColorPresetRow(
+                    selectedColor = currentKeyColor,
+                    useCoui = useCoui,
+                    isDark = isDark,
+                    isAmoled = isAmoled,
+                    paletteStyle = colorStyle,
+                    colorSpec = colorSpec,
+                    onSelect = { color ->
+                        if (useCoui) actions.onSetCouiKeyColor(color)
+                        else if (color != null) actions.onSetKeyColor(color)
+                    },
+                )
             }
 
             item {
@@ -190,7 +190,7 @@ fun ColorPaletteScreenMaterial(
                     listOf(ColorMode.LIGHT) to stringResource(R.string.settings_theme_mode_light),
                     listOf(ColorMode.DARK) to stringResource(R.string.settings_theme_mode_dark),
                     listOf(ColorMode.DARK_AMOLED) to stringResource(R.string.settings_theme_mode_dark)
-                )
+                ).let { if (useCoui) it.dropLast(1) else it }
 
                 Column(
                     modifier = Modifier
@@ -225,7 +225,11 @@ fun ColorPaletteScreenMaterial(
                                         imageVector = when (modes.first()) {
                                             ColorMode.SYSTEM -> Icons.Filled.Brightness4
                                             ColorMode.LIGHT -> Icons.Filled.Brightness7
-                                            ColorMode.DARK -> Icons.Filled.Brightness3
+                                            ColorMode.DARK -> if (useCoui) {
+                                                ImageVector.vectorResource(R.drawable.manager_coui_theme_moon)
+                                            } else {
+                                                Icons.Filled.Brightness3
+                                            }
                                             ColorMode.DARK_AMOLED -> Icons.Filled.Brightness1
                                             else -> Icons.Filled.Brightness4
                                         },
@@ -238,7 +242,7 @@ fun ColorPaletteScreenMaterial(
                 }
             }
 
-            item {
+            if (currentKeyColor != null) item(key = "color_palette_options") {
                 SegmentedColumn(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     content = listOf(
@@ -298,6 +302,8 @@ fun ColorPaletteScreenMaterial(
                                     title = stringResource(id = R.string.settings_enable_predictive_back),
                                     summary = stringResource(id = R.string.settings_enable_predictive_back_summary),
                                     checked = uiState.enablePredictiveBack,
+                                    loading = predictiveBackLoading,
+                                    loadingDescription = stringResource(R.string.settings_enable_predictive_back_applying),
                                     onCheckedChange = actions.onSetEnablePredictiveBack
                                 )
                             }
@@ -337,114 +343,105 @@ fun ColorPaletteScreenMaterial(
             }
 
             item {
-                TonalCard(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    val sliderState = rememberSliderState(
-                        value = uiState.pageScale,
-                        trackRange = 0.8f..1.1f
-                    )
-
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.AspectRatio,
-                                contentDescription = stringResource(id = R.string.settings_page_scale),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_page_scale),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(id = R.string.settings_page_scale_summary),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "${(sliderState.value * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Slider(
-                            state = sliderState,
-                            onValueChangeFinished = { actions.onSetPageScale(sliderState.value) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                val sliderState = rememberSliderState(value = uiState.pageScale, trackRange = 0.8f..1.1f)
+                AppearanceSliderCard(
+                    icon = Icons.Rounded.AspectRatio,
+                    title = stringResource(R.string.settings_page_scale),
+                    summary = stringResource(R.string.settings_page_scale_summary),
+                    valueLabel = "${(sliderState.value * 100).toInt()}%",
+                    state = sliderState,
+                    onValueChangeFinished = { actions.onSetPageScale(sliderState.value) },
+                )
             }
 
             item {
-                TonalCard(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    val sliderState = rememberSliderState(
-                        value = uiState.moduleDescriptionMaxLines.toFloat(),
-                        steps = 3,
-                        trackRange = 1f..5f
-                    )
-
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.Description,
-                                contentDescription = stringResource(id = R.string.settings_module_description_max_lines),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_module_description_max_lines),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(id = R.string.settings_module_description_max_lines_summary),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "${sliderState.value.roundToInt()} " + stringResource(R.string.unit_lines),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Slider(
-                            state = sliderState,
-                            onValueChangeFinished = {
-                                actions.onSetModuleDescriptionMaxLines(sliderState.value.roundToInt())
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                val sliderState = rememberSliderState(
+                    value = uiState.moduleDescriptionMaxLines.toFloat(),
+                    steps = 3,
+                    trackRange = 1f..5f,
+                )
+                AppearanceSliderCard(
+                    icon = if (useCoui) {
+                        ImageVector.vectorResource(R.drawable.manager_coui_settings_template)
+                    } else {
+                        Icons.Rounded.Description
+                    },
+                    title = stringResource(R.string.settings_module_description_max_lines),
+                    summary = stringResource(R.string.settings_module_description_max_lines_summary),
+                    valueLabel = "${sliderState.value.roundToInt()} " + stringResource(R.string.unit_lines),
+                    state = sliderState,
+                    onValueChangeFinished = {
+                        actions.onSetModuleDescriptionMaxLines(sliderState.value.roundToInt())
+                    },
+                )
             }
 
             item {
                 Spacer(modifier = Modifier.height(16.dp + navBars.calculateBottomPadding() + captionBar.calculateBottomPadding()))
             }
         }
+    }
+}
+
+@Composable
+private fun AppearanceSliderCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    valueLabel: String,
+    state: SliderState,
+    onValueChangeFinished: () -> Unit,
+) {
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
+    TonalCard(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!useCoui) {
+                    Icon(icon, title, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(valueLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CouiPageDefaults.iconSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (useCoui) {
+                    Icon(icon, contentDescription = null, tint = CouiTheme.colorScheme.onSurface)
+                }
+                AppearanceSlider(Modifier.weight(1f), state, onValueChangeFinished)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSlider(modifier: Modifier, state: SliderState, onValueChangeFinished: () -> Unit) {
+    if (LocalUiStyle.current == UiStyle.Coui) {
+        CouiSlider(
+            modifier = modifier,
+            value = state.value,
+            onValueChange = { state.value = it },
+            valueRange = state.trackRange,
+            steps = state.steps,
+            showTickMarks = state.steps > 0,
+            onValueChangeFinished = onValueChangeFinished,
+        )
+    } else {
+        Slider(
+            modifier = modifier,
+            state = state,
+            onValueChange = { state.value = it },
+            onValueChangeFinished = onValueChangeFinished,
+        )
     }
 }
 
@@ -463,13 +460,17 @@ private fun ThemePreviewCard(
     val screenRatio = screenWidth / screenHeight
     val useRail = useNavigationRail(enableFloatingBottomBar = false)
 
-    val colorScheme = rememberKernelSUColorScheme(
-        seedColor = if (keyColor == 0) Color.Unspecified else Color(keyColor),
-        isDark = isDark,
-        isAmoled = isAmoled,
-        paletteStyle = paletteStyle,
-        colorSpec = colorSpec,
-    )
+    val colorScheme = if (LocalUiStyle.current == UiStyle.Coui) {
+        MaterialTheme.colorScheme
+    } else {
+        rememberKernelSUColorScheme(
+            seedColor = if (keyColor == 0) Color.Unspecified else Color(keyColor),
+            isDark = isDark,
+            isAmoled = isAmoled,
+            paletteStyle = paletteStyle,
+            colorSpec = colorSpec,
+        )
+    }
 
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Surface(
@@ -578,23 +579,57 @@ private fun ThemePreviewCard(
 }
 
 @Composable
-private fun ColorButtonMaterial(
-    color: Color,
-    isSelected: Boolean,
+private fun ColorPresetRow(
+    selectedColor: Int?,
+    useCoui: Boolean,
     isDark: Boolean,
-    isAmoled: Boolean = false,
-    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
-    colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2025,
+    isAmoled: Boolean,
+    paletteStyle: PaletteStyle,
+    colorSpec: ColorSpec.SpecVersion,
+    onSelect: (Int?) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (useCoui) item(key = "coui_native_palette") {
+            ColorButtonMaterial(
+                colorScheme = nativeCouiColorScheme(isDark),
+                isSelected = selectedColor == null,
+                label = stringResource(R.string.settings_coui_native_colors),
+                onClick = { onSelect(null) },
+            )
+        }
+        items(colorPresets, key = { it }) { color ->
+            val colorScheme = rememberKernelSUColorScheme(
+                seedColor = if (color == 0) Color.Unspecified else Color(color),
+                isDark = isDark,
+                isAmoled = isAmoled,
+                paletteStyle = paletteStyle,
+                colorSpec = colorSpec,
+                useWallpaperRoleSeeds = useCoui,
+            )
+            ColorButtonMaterial(
+                colorScheme = colorScheme,
+                isSelected = selectedColor == color,
+                label = if (color == 0) stringResource(R.string.settings_coui_wallpaper_colors) else null,
+                onClick = { onSelect(color) },
+            )
+        }
+    }
+}
+
+private val colorPresets = listOf(0) + keyColorOptions
+
+@Composable
+private fun ColorButtonMaterial(
+    colorScheme: ColorScheme,
+    isSelected: Boolean,
+    label: String?,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val colorScheme = rememberKernelSUColorScheme(
-        seedColor = color,
-        isDark = isDark,
-        isAmoled = isAmoled,
-        paletteStyle = paletteStyle,
-        colorSpec = colorSpec,
-    )
 
     Surface(
         onClick = {
@@ -603,7 +638,10 @@ private fun ColorButtonMaterial(
         },
         shape = RoundedCornerShape(20.dp),
         color = colorScheme.surfaceContainer,
-        modifier = Modifier.size(72.dp)
+        modifier = Modifier.size(72.dp).semantics {
+            selected = isSelected
+            if (label != null) contentDescription = label
+        },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(48.dp)) {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide Studio: bolt, Fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Filled geometry -->
+    <path
+        android:pathData="M2 7.999Q2.002 6.269 3.5 5.404L10.504 1.402Q12 0.538 13.5 1.404L20.496 5.402Q21.998 6.269 22 7.999L22 16Q21.998 17.731 20.5 18.596L13.496 22.598Q12 23.462 10.5 22.596L3.504 18.598Q2.002 17.731 2 16.001L2 8L2 7.999Z
+            M8.464 8.464Q7 9.929 7 12Q7 14.071 8.464 15.536Q9.929 17 12 17Q14.071 17 15.536 15.536Q17 14.071 17 12Q17 9.929 15.536 8.464Q14.071 7 12 7Q9.929 7 8.464 8.464Z
+            M9 12Q9 15 12 15Q15 15 15 12Q15 9 12 9Q9 9 9 12Z"
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd" />
+</vector>

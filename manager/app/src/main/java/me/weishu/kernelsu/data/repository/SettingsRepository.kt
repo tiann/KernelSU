@@ -1,11 +1,15 @@
 package me.weishu.kernelsu.data.repository
 
+internal const val COUI_KEY_COLOR_PREF = "coui_key_color"
+
 interface SettingsRepository {
     var uiMode: String
     var checkUpdate: Boolean
     var checkModuleUpdate: Boolean
     var themeMode: Int
     var miuixMonet: Boolean
+    /** null uses the native COUI palette, 0 follows the wallpaper. */
+    var couiKeyColor: Int?
     var keyColor: Int
     var colorStyle: String
     var colorSpec: String

@@ -171,6 +171,7 @@
     <string name="settings_check_update_summary">Automatically check for updates when opening the app.</string>
     <string name="settings_enable_predictive_back">Predictive back gesture</string>
     <string name="settings_enable_predictive_back_summary">Enable predictive back gesture support.</string>
+    <string name="settings_enable_predictive_back_applying">Applying predictive back gesture setting</string>
     <string name="settings_enable_swipe_dismiss">Swipe back gesture</string>
     <string name="settings_enable_swipe_dismiss_summary">Swipe from the edge to return to the previous page.</string>
     <string name="settings_pager_gesture_mode">Pager gesture mode</string>
@@ -250,9 +251,13 @@
     <string name="settings_theme_mode_light">Light</string>
     <string name="settings_theme_mode_dark">Dark</string>
     <string name="settings_monet">Enable Monet</string>
+    <string name="settings_coui_native_colors">COUI colors</string>
+    <string name="settings_coui_wallpaper_colors">Wallpaper colors</string>
     <string name="settings_key_color">Key color</string>
     <string name="settings_key_color_default">Default</string>
     <string name="settings_ui_mode">UI Style</string>
+    <string name="manager_search_hint">Search</string>
+    <string name="manager_search_clear">Clear search</string>
     <string name="settings_ui_mode_summary">Choose the interface style.</string>
     <string name="settings_page_scale">Page Scale</string>
     <string name="settings_page_scale_summary">Adjust the global display scale.</string>

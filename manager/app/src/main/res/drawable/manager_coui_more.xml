@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- COUI-Kit v0.0.1-alpha23, coui_more_outlined.xml. The caller supplies the tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:name="More"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.9019608"
+        android:pathData="M12,13.75C12.967,13.75 13.75,12.966 13.75,12C13.75,11.033 12.967,10.25 12,10.25C11.033,10.25 10.25,11.033 10.25,12C10.25,12.966 11.033,13.75 12,13.75Z M12,6.625C12.967,6.625 13.75,5.842 13.75,4.875C13.75,3.908 12.967,3.125 12,3.125C11.033,3.125 10.25,3.908 10.25,4.875C10.25,5.842 11.033,6.625 12,6.625Z M12,20.875C12.967,20.875 13.75,20.091 13.75,19.125C13.75,18.158 12.967,17.375 12,17.375C11.033,17.375 10.25,18.158 10.25,19.125C10.25,20.091 11.033,20.875 12,20.875Z" />
+</vector>

@@ -10,6 +10,7 @@ import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.UiStyle
 
 enum class ColorMode(val value: Int) {
     SYSTEM(0),
@@ -49,6 +50,7 @@ data class AppSettings(
     val keyColor: Int,
     val paletteStyle: PaletteStyle,
     val colorSpec: ColorSpec.SpecVersion,
+    val couiKeyColor: Int? = null,
 )
 
 val PaletteStyle.supportsSpec2025: Boolean
@@ -66,10 +68,10 @@ fun ColorSpec.SpecVersion.effectiveFor(style: PaletteStyle): ColorSpec.SpecVersi
 
 object ThemeController {
     fun getAppSettings(repo: SettingsRepository = SettingsRepositoryImpl()): AppSettings {
-        val uiMode = repo.uiMode
+        val uiMode = UiStyle.fromValue(repo.uiMode).mode
         var colorModeValue = repo.themeMode
 
-        if (uiMode == "miuix") {
+        if (uiMode == UiMode.Miuix) {
             val miuixMonet = repo.miuixMonet
             val colorMode = ColorMode.fromValue(colorModeValue)
             colorModeValue = if (!miuixMonet && colorMode.isMonet) {
@@ -96,7 +98,7 @@ object ThemeController {
             ColorSpec.SpecVersion.SPEC_2025
         }
 
-        return AppSettings(colorMode, keyColor, paletteStyle, colorSpec)
+        return AppSettings(colorMode, keyColor, paletteStyle, colorSpec, couiKeyColor = repo.couiKeyColor)
     }
 }
 

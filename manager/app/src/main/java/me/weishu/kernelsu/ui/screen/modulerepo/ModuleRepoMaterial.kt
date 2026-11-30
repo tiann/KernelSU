@@ -3,6 +3,7 @@ package me.weishu.kernelsu.ui.screen.modulerepo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
@@ -31,8 +32,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -43,7 +46,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -53,25 +55,16 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.DropdownMenuGroup
-import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,7 +76,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -91,29 +86,45 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.segmentbutton.SegmentedControl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.model.RepoModule
 import me.weishu.kernelsu.data.model.RepoRelease
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
 import me.weishu.kernelsu.ui.component.dialog.ConfirmDialogHandle
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import me.weishu.kernelsu.ui.component.markdown.GithubMarkdown
+import me.weishu.kernelsu.ui.component.material.CompactSearchListSpacing
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
 import me.weishu.kernelsu.ui.component.material.ExpressiveTabRow
+import me.weishu.kernelsu.ui.component.material.LocalManagerCouiBodyBackdrop
+import me.weishu.kernelsu.ui.component.material.ManagerCouiCompactHeader
+import me.weishu.kernelsu.ui.component.material.ManagerLargeTopAppBar
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarButton
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarMenu
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarScrollBehavior
 import me.weishu.kernelsu.ui.component.material.SearchAppBar
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedItemContainer
 import me.weishu.kernelsu.ui.component.material.SegmentedListItem
 import me.weishu.kernelsu.ui.component.material.TonalCard
+import me.weishu.kernelsu.ui.component.material.TonalCardDivider
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
+import me.weishu.kernelsu.ui.component.material.rememberManagerOverscrollEffect
+import me.weishu.kernelsu.ui.component.material.rememberManagerTopBarScrollBehavior
+import me.weishu.kernelsu.ui.component.material.withoutTopPadding
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
 import me.weishu.kernelsu.ui.screen.module.ExpandableDescriptionText
 import me.weishu.kernelsu.ui.screen.scriptrun.lastRunText
@@ -135,10 +146,11 @@ fun ModuleRepoScreenMaterial(
     val refreshTick = remember { mutableIntStateOf(0) }
     val pullToRefreshState = rememberPullToRefreshState()
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberManagerTopBarScrollBehavior(sharedSearchSurface = true)
     val snackbarHostState = remember { SnackbarHostState() }
 
     ExpressiveScaffold(
+        topBarScrollBehavior = scrollBehavior,
         topBar = {
             SearchAppBar(
                 snackbarHostState = snackbarHostState,
@@ -153,50 +165,40 @@ fun ModuleRepoScreenMaterial(
                 actions = {
                     var showSortMenu by remember { mutableStateOf(false) }
 
-                    IconButton(
-                        onClick = { showSortMenu = true }
+                    val sortOptions = listOf(
+                        RepoSort.UPDATED to R.string.module_repos_sort_updated,
+                        RepoSort.NAME to R.string.module_repos_sort_name,
+                        RepoSort.STARS to R.string.module_repos_sort_stars,
+                    )
+                    ManagerTopBarMenu(
+                        expanded = showSortMenu,
+                        onExpandedChange = { showSortMenu = it },
+                        items = sortOptions.map { (order, resId) ->
+                            CouiMenuItem(
+                                value = order,
+                                text = stringResource(resId),
+                                selected = state.sortOrder == order,
+                            )
+                        },
+                        onItemClick = { order ->
+                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            actions.onSetSortOrder(order)
+                            showSortMenu = false
+                        },
+                        materialSelectionCheck = true,
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            imageVector = if (LocalUiStyle.current == UiStyle.Coui) {
+                                ImageVector.vectorResource(R.drawable.manager_coui_module_repo_sort)
+                            } else {
+                                Icons.AutoMirrored.Filled.Sort
+                            },
                             contentDescription = stringResource(R.string.menu_sort)
                         )
-
-                        DropdownMenuPopup(expanded = showSortMenu, onDismissRequest = {
-                            showSortMenu = false
-                        }) {
-                            val sortOptions = listOf(
-                                RepoSort.UPDATED to R.string.module_repos_sort_updated,
-                                RepoSort.NAME to R.string.module_repos_sort_name,
-                                RepoSort.STARS to R.string.module_repos_sort_stars,
-                            )
-                            DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
-                                sortOptions.forEachIndexed { index, (order, resId) ->
-                                    SelectableDropdownMenuItem(
-                                        text = { Text(stringResource(resId)) },
-                                        selected = state.sortOrder == order,
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                            actions.onSetSortOrder(order)
-                                            showSortMenu = false
-                                        },
-                                        shapes = MenuDefaults.itemShape(
-                                            index = index,
-                                            count = sortOptions.size
-                                        ),
-                                        selectedLeadingIcon = {
-                                            Icon(
-                                                Icons.Filled.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(MenuDefaults.LeadingIconSize),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
                     }
                 },
-                searchContent = { _, closeSearch ->
+                isContentScrolled = { listState.canScrollBackward },
+                searchContent = { topPadding, bottomPadding, closeSearch ->
                     val latestSearchResults = rememberUpdatedState(state.searchResults)
                     ScrollToTopOnChange(
                         searchListState,
@@ -207,6 +209,8 @@ fun ModuleRepoScreenMaterial(
                         installedVersions = state.installedVersions,
                         listState = searchListState,
                         modifier = Modifier.fillMaxSize(),
+                        topPadding = topPadding,
+                        bottomPadding = bottomPadding,
                         onModuleClick = {
                             closeSearch()
                             actions.onOpenRepoDetail(it)
@@ -217,6 +221,8 @@ fun ModuleRepoScreenMaterial(
         },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
+        val useCoui = LocalUiStyle.current == UiStyle.Coui
+        val listTopPadding = if (useCoui) innerPadding.calculateTopPadding() else 0.dp
         val isLoading = state.modules.isEmpty()
         val hadDataOnEntry = remember { state.modules.isNotEmpty() }
         val contentReady = hadDataOnEntry || rememberContentReady()
@@ -256,7 +262,7 @@ fun ModuleRepoScreenMaterial(
             PullToRefreshBox(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(if (useCoui) innerPadding.withoutTopPadding() else innerPadding),
                 isRefreshing = state.isRefreshing,
                 onRefresh = {
                     haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -266,7 +272,7 @@ fun ModuleRepoScreenMaterial(
                 state = pullToRefreshState,
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = listTopPadding),
                         isRefreshing = state.isRefreshing,
                         state = pullToRefreshState,
                     )
@@ -277,6 +283,7 @@ fun ModuleRepoScreenMaterial(
                     installedVersions = state.installedVersions,
                     stale = state.stale,
                     listState = listState,
+                    topPadding = listTopPadding,
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -341,16 +348,19 @@ private fun RepoModuleList(
     listState: LazyListState,
     modifier: Modifier = Modifier,
     stale: Boolean = false,
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
     onModuleClick: (RepoModule) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
         state = listState,
+        overscrollEffect = rememberManagerOverscrollEffect(),
         verticalArrangement = Arrangement.spacedBy(13.dp),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
+            top = topPadding,
             bottom = 16.dp + bottomPadding
         ),
     ) {
@@ -428,7 +438,7 @@ private fun RepoModuleList(
                     }
 
                     RepoBadges(module.metamodule, module.isScript, installState)
-                    HorizontalDivider(thickness = Dp.Hairline)
+                    TonalCardDivider()
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Row(
@@ -490,37 +500,85 @@ fun ModuleRepoDetailScreenMaterial(
     var pendingDownload by remember { mutableStateOf<(() -> Unit)?>(null) }
     val confirmDialog = rememberConfirmDialog(onConfirm = { pendingDownload?.invoke() })
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
+    val scrollBehavior = if (useCoui) null else rememberManagerTopBarScrollBehavior()
+    val title = state.detail?.module?.moduleName ?: module.moduleName
+    val tabs = listOf(
+        stringResource(R.string.tab_readme),
+        stringResource(R.string.tab_releases),
+        stringResource(R.string.tab_info),
+    )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val selectTab: (Int) -> Unit = {
+        scope.launch {
+            pagerState.animateScrollToPage(page = it, animationSpec = PagerNavigationSpringSpec)
+        }
+    }
 
     ExpressiveScaffold(
+        topBarScrollBehavior = scrollBehavior,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(text = state.detail?.module?.moduleName ?: module.moduleName) },
-                navigationIcon = {
-                    TopBarBackButton(onClick = actions.onBack)
-                },
-                actions = {
-                    if (state.webUrl.isNotEmpty()) {
-                        IconButton(onClick = actions.onOpenWebUrl) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ChromeReaderMode,
-                                contentDescription = null,
-                            )
+            if (useCoui) {
+                val backdrop = requireNotNull(LocalManagerCouiBodyBackdrop.current)
+                ManagerCouiCompactHeader(
+                    backdrop = backdrop,
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = { TopBarBackButton(onClick = actions.onBack) },
+                    actions = {
+                        if (state.webUrl.isNotEmpty()) {
+                            ManagerTopBarButton(onClick = actions.onOpenWebUrl) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.manager_coui_module_external),
+                                    contentDescription = stringResource(R.string.module_repo_homepage),
+                                )
+                            }
                         }
+                    },
+                ) {
+                    val tabInsets = Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                    )
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        SegmentedControl(
+                            modifier = Modifier.fillMaxWidth()
+                                .then(tabInsets)
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            backdrop = backdrop,
+                            labels = tabs,
+                            selectedIndex = pagerState.currentPage,
+                            onSelected = selectTab,
+                        )
+                    } else {
+                        ExpressiveTabRow(
+                            selectedTabIndex = pagerState.currentPage,
+                            tabs = tabs,
+                            onTabClick = selectTab,
+                            modifier = tabInsets,
+                            containerColor = Color.Transparent,
+                        )
                     }
-                },
-                colors = expressiveTopAppBarColors(),
-                scrollBehavior = scrollBehavior
-            )
+                }
+            } else {
+                ManagerLargeTopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = { TopBarBackButton(onClick = actions.onBack) },
+                    actions = {
+                        if (state.webUrl.isNotEmpty()) {
+                            IconButton(onClick = actions.onOpenWebUrl) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ChromeReaderMode,
+                                    contentDescription = null,
+                                )
+                            }
+                        }
+                    },
+                    colors = expressiveTopAppBarColors(),
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        val tabs = listOf(
-            stringResource(R.string.tab_readme),
-            stringResource(R.string.tab_releases),
-            stringResource(R.string.tab_info)
-        )
-        val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
         val layoutDirection = LocalLayoutDirection.current
         Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
@@ -529,7 +587,7 @@ fun ModuleRepoDetailScreenMaterial(
                 overscrollEffect = null,
             ) { page ->
                 val paddedInnerPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 56.dp + 8.dp,
+                    top = innerPadding.calculateTopPadding() + if (useCoui) CompactSearchListSpacing else 64.dp,
                     start = innerPadding.calculateStartPadding(layoutDirection),
                     end = innerPadding.calculateEndPadding(layoutDirection),
                     bottom = innerPadding.calculateBottomPadding()
@@ -569,19 +627,14 @@ fun ModuleRepoDetailScreenMaterial(
                     )
                 }
             }
-            ExpressiveTabRow(
-                selectedTabIndex = pagerState.currentPage,
-                tabs = tabs,
-                onTabClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(
-                            page = it,
-                            animationSpec = PagerNavigationSpringSpec,
-                        )
-                    }
-                },
-                modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
-            )
+            if (!useCoui) {
+                ExpressiveTabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    tabs = tabs,
+                    onTabClick = selectTab,
+                    modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
+                )
+            }
         }
     }
 }
@@ -644,7 +697,7 @@ private fun ReadmePage(
     state: ModuleRepoDetailUiState,
     onRetry: () -> Unit,
     innerPadding: PaddingValues,
-    scrollBehavior: TopAppBarScrollBehavior
+    scrollBehavior: ManagerTopBarScrollBehavior?
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val isReady = rememberContentReady()
@@ -653,7 +706,8 @@ private fun ReadmePage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
+        overscrollEffect = rememberManagerOverscrollEffect(),
         contentPadding = PaddingValues(
             top = innerPadding.calculateTopPadding(),
             start = innerPadding.calculateStartPadding(layoutDirection),
@@ -731,7 +785,7 @@ fun ReleasesPage(
     state: ModuleRepoDetailUiState,
     onRetry: () -> Unit,
     innerPadding: PaddingValues,
-    scrollBehavior: TopAppBarScrollBehavior,
+    scrollBehavior: ManagerTopBarScrollBehavior?,
     confirmTitle: String,
     confirmDialog: ConfirmDialogHandle,
     scope: CoroutineScope,
@@ -745,7 +799,8 @@ fun ReleasesPage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
+        overscrollEffect = rememberManagerOverscrollEffect(),
         contentPadding = PaddingValues(
             top = innerPadding.calculateTopPadding(),
             start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
@@ -1001,7 +1056,7 @@ private fun InfoLinkItem(
 fun InfoPage(
     state: ModuleRepoDetailUiState,
     innerPadding: PaddingValues,
-    scrollBehavior: TopAppBarScrollBehavior,
+    scrollBehavior: ManagerTopBarScrollBehavior?,
     uriHandler: UriHandler,
 ) {
     val layoutDirection = LocalLayoutDirection.current
@@ -1010,7 +1065,8 @@ fun InfoPage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+            .then(scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier),
+        overscrollEffect = rememberManagerOverscrollEffect(),
         contentPadding = PaddingValues(
             top = innerPadding.calculateTopPadding(),
             start = innerPadding.calculateStartPadding(layoutDirection),

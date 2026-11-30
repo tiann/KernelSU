@@ -11,7 +11,7 @@ import com.topjohnwu.superuser.ShellUtils
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.magica.BootCompletedReceiver
-import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.screen.modulerepo.RepoSort
 import me.weishu.kernelsu.ui.util.execKsud
 import me.weishu.kernelsu.ui.util.getFeaturePersistValue
@@ -21,6 +21,7 @@ import java.security.SecureRandom
 
 private const val SETTINGS_PREFS = "settings"
 private const val KEY_USE_SOFT_REBOOT = "soft_reboot"
+private const val NATIVE_COUI_PALETTE = 1
 
 /** Prefer soft reboot: always in jailbreak mode, or when the setting is enabled. */
 fun isSoftRebootPreferred(): Boolean =
@@ -35,11 +36,16 @@ class SettingsRepositoryImpl : SettingsRepository {
     }
 
     private val prefs by lazy {
-        ksuApp.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+        ksuApp.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE).also { settings ->
+            if (!settings.contains(COUI_KEY_COLOR_PREF) && settings.getBoolean("coui_monet", false)) {
+                val legacyColor = settings.getInt("key_color", 0)
+                settings.edit { putInt(COUI_KEY_COLOR_PREF, legacyColor) }
+            }
+        }
     }
 
     override var uiMode: String
-        get() = prefs.getString("ui_mode", UiMode.DEFAULT_VALUE) ?: UiMode.DEFAULT_VALUE
+        get() = prefs.getString("ui_mode", UiStyle.Miuix.value) ?: UiStyle.Miuix.value
         set(value) = prefs.edit { putString("ui_mode", value) }
 
     override var checkUpdate: Boolean
@@ -57,6 +63,10 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var miuixMonet: Boolean
         get() = prefs.getBoolean("miuix_monet", false)
         set(value) = prefs.edit { putBoolean("miuix_monet", value) }
+
+    override var couiKeyColor: Int?
+        get() = prefs.getInt(COUI_KEY_COLOR_PREF, NATIVE_COUI_PALETTE).takeUnless { it == NATIVE_COUI_PALETTE }
+        set(value) = prefs.edit { putInt(COUI_KEY_COLOR_PREF, value ?: NATIVE_COUI_PALETTE) }
 
     override var keyColor: Int
         get() = prefs.getInt("key_color", 0)

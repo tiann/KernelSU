@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,12 +21,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.CouiDialogActionStyle
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.dialog.Dialog as CouiDialog
+import com.itos.coui.menu.rememberCouiWindowBackdrop
+import com.itos.coui.theme.CouiTheme
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.profile.Capabilities
 import me.weishu.kernelsu.profile.Groups
 import me.weishu.kernelsu.toRawFlags
 import me.weishu.kernelsu.toRootProfileFlags
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
+import me.weishu.kernelsu.ui.component.material.ExpressiveDialog
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedListItem
 import me.weishu.kernelsu.ui.component.material.SegmentedTextField
@@ -168,21 +177,18 @@ private fun GroupsPanel(
         )
     }
 
-    if (showDialog.value) {
-        MultiSelectDialog(
-            title = "Groups",
-            subtitle = "${selected.size} / 32",
-            items = groups,
-            selectedItems = selected.toSet(),
-            itemTitle = { it.display },
-            itemSubtitle = { it.desc },
-            maxSelection = 32,
-            onSelectionChange = {
-                onSelectionChange(it)
-            },
-            onDismiss = { showDialog.value = false }
-        )
-    }
+    MultiSelectDialog(
+        title = "Groups",
+        subtitle = "${selected.size} / 32",
+        items = groups,
+        selectedItems = selected.toSet(),
+        itemTitle = { it.display },
+        itemSubtitle = { it.desc },
+        maxSelection = 32,
+        onSelectionChange = onSelectionChange,
+        onDismiss = { showDialog.value = false },
+        visible = showDialog,
+    )
 
     val tag = if (selected.isEmpty()) {
         "None"
@@ -231,19 +237,19 @@ private fun MountNameSpacePanel(
 
     val selectedOption = options.find { it.value == namespace } ?: options[0]
 
-    if (showDialog.value) {
-        SingleSelectDialog(
-            title = stringResource(R.string.profile_namespace),
-            items = options,
-            selectedItem = selectedOption,
-            itemTitle = { it.label },
-            onConfirm = {
-                onNamespaceChange(it.value)
-                showDialog.value = false
-            },
-            onDismiss = { showDialog.value = false }
-        )
-    }
+    SingleSelectDialog(
+        title = stringResource(R.string.profile_namespace),
+        items = options,
+        selectedItem = selectedOption,
+        itemTitle = { it.label },
+        onConfirm = {
+            onNamespaceChange(it.value)
+            showDialog.value = false
+        },
+        onDismiss = { showDialog.value = false },
+        visible = showDialog.value,
+        confirmActionStyle = CouiDialogActionStyle.Primary,
+    )
 
     SegmentedColumn(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -277,21 +283,17 @@ private fun RootProfileFlagPanel(
         Natives.Profile.RootProfileFlag.entries.sortedBy { it.display }
     }
 
-    if (showDialog.value) {
-        MultiSelectDialog(
-            title = stringResource(R.string.profile_flags),
-            subtitle = "${selectedFlags.size} / ${Natives.Profile.RootProfileFlag.entries.size}",
-            items = flags,
-            selectedItems = selectedFlags.toSet(),
-            itemTitle = { it.display },
-            itemSubtitle = { null },
-            maxSelection = Int.MAX_VALUE,
-            onSelectionChange = {
-                onSelectionChange(it.toList())
-            },
-            onDismiss = { showDialog.value = false }
-        )
-    }
+    MultiSelectDialog(
+        title = stringResource(R.string.profile_flags),
+        subtitle = "${selectedFlags.size} / ${Natives.Profile.RootProfileFlag.entries.size}",
+        items = flags,
+        selectedItems = selectedFlags.toSet(),
+        itemTitle = { it.display },
+        itemSubtitle = { null },
+        onSelectionChange = { onSelectionChange(it.toList()) },
+        onDismiss = { showDialog.value = false },
+        visible = showDialog,
+    )
 
     val tag = if (selectedFlags.isEmpty()) {
         "None"
@@ -331,21 +333,17 @@ private fun CapsPanel(
         Capabilities.entries.sortedBy { it.display }
     }
 
-    if (showDialog.value) {
-        MultiSelectDialog(
-            title = "Capabilities",
-            subtitle = "${selectedCaps.size} / ${Capabilities.entries.size}",
-            items = capabilities,
-            selectedItems = selectedCaps.toSet(),
-            itemTitle = { it.display },
-            itemSubtitle = { null },
-            maxSelection = Int.MAX_VALUE,
-            onSelectionChange = {
-                onSelectionChange(it)
-            },
-            onDismiss = { showDialog.value = false }
-        )
-    }
+    MultiSelectDialog(
+        title = "Capabilities",
+        subtitle = "${selectedCaps.size} / ${Capabilities.entries.size}",
+        items = capabilities,
+        selectedItems = selectedCaps.toSet(),
+        itemTitle = { it.display },
+        itemSubtitle = { null },
+        onSelectionChange = onSelectionChange,
+        onDismiss = { showDialog.value = false },
+        visible = showDialog,
+    )
 
     val tag = if (selectedCaps.isEmpty()) {
         "None"
@@ -377,18 +375,17 @@ private fun SELinuxPanel(
 ) {
     val showDialog = remember { mutableStateOf(false) }
 
-    if (showDialog.value) {
-        SELinuxDialog(
-            domain = context,
-            rules = rules,
-            onConfirm = { domain, r ->
-                onContextChange(domain)
-                onRulesChange(r)
-                showDialog.value = false
-            },
-            onDismiss = { showDialog.value = false }
-        )
-    }
+    SELinuxDialog(
+        show = showDialog.value,
+        domain = context,
+        rules = rules,
+        onConfirm = { domain, r ->
+            onContextChange(domain)
+            onRulesChange(r)
+            showDialog.value = false
+        },
+        onDismiss = { showDialog.value = false },
+    )
 
     SegmentedColumn(
         modifier = Modifier.padding(horizontal = 16.dp),
@@ -406,63 +403,105 @@ private fun SELinuxPanel(
 
 @Composable
 private fun SELinuxDialog(
+    show: Boolean,
     domain: String,
     rules: String,
     onConfirm: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val coui = LocalUiStyle.current == UiStyle.Coui
+    if (!coui && !show) return
+
     var currentDomain by remember { mutableStateOf(domain) }
     var currentRules by remember { mutableStateOf(rules) }
+    if (coui) {
+        LaunchedEffect(show) {
+            if (show) {
+                currentDomain = domain
+                currentRules = rules
+            }
+        }
+    }
 
     val isDomainValid = remember(currentDomain) {
         val regex = Regex("^[a-z_]+:[a-z0-9_]+:[a-z0-9_]+(:[a-z0-9_]+)?$")
         currentDomain.matches(regex)
     }
-    val isRulesValid = remember(currentRules) { isSepolicyValid(currentRules) }
+    val isRulesValid = !show || remember(currentRules) { isSepolicyValid(currentRules) }
+    val accept = { onConfirm(currentDomain, currentRules) }
+    val title = stringResource(R.string.profile_selinux_context)
+    val confirmText = stringResource(R.string.confirm)
+    val dismissText = stringResource(android.R.string.cancel)
+    val content: @Composable () -> Unit = {
+        Column {
+            OutlinedTextField(
+                value = currentDomain,
+                onValueChange = { currentDomain = it },
+                label = { Text(stringResource(R.string.profile_selinux_domain)) },
+                isError = !isDomainValid,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Next
+                ),
+                singleLine = true,
+                enabled = show,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = currentRules,
+                onValueChange = { currentRules = it },
+                label = { Text(stringResource(R.string.profile_selinux_rules)) },
+                isError = !isRulesValid,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii
+                ),
+                minLines = 3,
+                maxLines = 10,
+                enabled = show,
+            )
+        }
+    }
 
-    AlertDialog(
+    if (coui) {
+        val backdrop = rememberCouiWindowBackdrop()
+        CouiDialog(
+            visible = show,
+            onDismissRequest = { if (show) onDismiss() },
+            title = title,
+            confirmAction = CouiDialogAction(
+                confirmText,
+                accept,
+                enabled = show && isDomainValid && isRulesValid,
+                style = CouiDialogActionStyle.Primary,
+            ),
+            dismissAction = CouiDialogAction(dismissText, onDismiss, enabled = show),
+            backdrop = backdrop,
+            material = if (backdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+                CouiDialogDefaults.material(CouiTheme.isDark)
+            } else null,
+        ) {
+            Column(Modifier.padding(horizontal = CouiDialogDefaults.contentPadding)) { content() }
+        }
+        return
+    }
+
+    ExpressiveDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.profile_selinux_context)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = currentDomain,
-                    onValueChange = { currentDomain = it },
-                    label = { Text(stringResource(R.string.profile_selinux_domain)) },
-                    isError = !isDomainValid,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Next
-                    ),
-                    singleLine = true
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = currentRules,
-                    onValueChange = { currentRules = it },
-                    label = { Text(stringResource(R.string.profile_selinux_rules)) },
-                    isError = !isRulesValid,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii
-                    ),
-                    minLines = 3,
-                    maxLines = 10
-                )
-            }
-        },
+        title = { Text(title) },
+        text = content,
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(currentDomain, currentRules) },
+                onClick = accept,
                 enabled = isDomainValid && isRulesValid
             ) {
-                Text(stringResource(R.string.confirm))
+                Text(confirmText)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
+                Text(dismissText)
             }
         }
     )

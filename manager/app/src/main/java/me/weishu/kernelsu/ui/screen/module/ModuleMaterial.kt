@@ -47,12 +47,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
@@ -62,35 +60,28 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CheckableDropdownMenuItem
-import androidx.compose.material3.DropdownMenuGroup
-import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -106,6 +97,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.FixedScale
@@ -115,6 +108,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -123,6 +117,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.shape.CouiCapsuleShape
+import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.theme.CouiTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -130,15 +128,28 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.model.Module
 import me.weishu.kernelsu.data.model.ModuleUpdateInfo
 import me.weishu.kernelsu.data.repository.isSoftRebootPreferred
+import me.weishu.kernelsu.ui.LocalUiStyle
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.component.ObserveAsEvents
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
+import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.dialog.rememberConfirmDialog
 import me.weishu.kernelsu.ui.component.dialog.rememberLoadingDialog
+import me.weishu.kernelsu.ui.component.material.ManagerAddIcon
+import me.weishu.kernelsu.ui.component.material.ManagerMoreIcon
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarButton
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarMenu
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
 import me.weishu.kernelsu.ui.component.material.ExpressiveSwitch
+import me.weishu.kernelsu.ui.component.material.ManagerFloatingActionButton
 import me.weishu.kernelsu.ui.component.material.SearchAppBar
 import me.weishu.kernelsu.ui.component.material.SnackBarHost
 import me.weishu.kernelsu.ui.component.material.TonalCard
+import me.weishu.kernelsu.ui.component.material.TonalCardDivider
+import me.weishu.kernelsu.ui.component.material.expressiveBottomSheetShape
+import me.weishu.kernelsu.ui.component.material.rememberManagerTopBarScrollBehavior
+import me.weishu.kernelsu.ui.component.material.rememberManagerOverscrollEffect
+import me.weishu.kernelsu.ui.component.material.withoutTopPadding
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
 import me.weishu.kernelsu.ui.theme.LocalModuleDescriptionMaxLines
 import me.weishu.kernelsu.ui.util.reboot
@@ -159,7 +170,7 @@ fun ModulePagerMaterial(
     val context = LocalContext.current
     val resource = LocalResources.current
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val scrollBehavior = rememberManagerTopBarScrollBehavior(sharedSearchSurface = true)
 
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -238,6 +249,7 @@ fun ModulePagerMaterial(
                 confirm = it.confirm,
                 dismiss = it.dismiss,
                 restricted = it.restricted,
+                destructive = it.request is ModuleConfirmRequest.Uninstall,
             )
         }
     }
@@ -271,6 +283,7 @@ fun ModulePagerMaterial(
     }
 
     ExpressiveScaffold(
+        topBarScrollBehavior = scrollBehavior,
         topBar = {
             SearchAppBar(
                 title = { Text(stringResource(R.string.module)) },
@@ -279,67 +292,47 @@ fun ModulePagerMaterial(
                 onClearClick = actions.onClearSearch,
                 snackbarHostState = snackBarHost,
                 navigationIcon = {
-                    IconButton(
+                    ManagerTopBarButton(
                         onClick = { actions.onOpenRepo() }
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Cloud,
+                            imageVector = if (LocalUiStyle.current == UiStyle.Coui) {
+                                ImageVector.vectorResource(R.drawable.manager_coui_module_repo)
+                            } else {
+                                Icons.Outlined.Cloud
+                            },
                             contentDescription = stringResource(id = R.string.module_repos)
                         )
                     }
                 },
                 actions = {
                     var showDropdown by remember { mutableStateOf(false) }
-                    IconButton(
-                        onClick = { showDropdown = true }
+                    ManagerTopBarMenu(
+                        expanded = showDropdown,
+                        onExpandedChange = { showDropdown = it },
+                        items = listOf(
+                            CouiMenuItem(
+                                value = actions.onToggleSortActionFirst,
+                                text = stringResource(R.string.module_sort_action_first),
+                                checked = uiState.sortActionFirst,
+                            ),
+                            CouiMenuItem(
+                                value = actions.onToggleSortEnabledFirst,
+                                text = stringResource(R.string.module_sort_enabled_first),
+                                checked = uiState.sortEnabledFirst,
+                            ),
+                        ),
+                        onItemClick = { action ->
+                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            action()
+                        },
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(id = R.string.settings)
-                        )
-                        DropdownMenuPopup(
-                            expanded = showDropdown,
-                            onDismissRequest = { showDropdown = false }
-                        ) {
-                            DropdownMenuGroup(shapes = MenuDefaults.groupShapes()) {
-                                CheckableDropdownMenuItem(
-                                    text = { Text(stringResource(R.string.module_sort_action_first)) },
-                                    checked = uiState.sortActionFirst,
-                                    checkedLeadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            modifier = Modifier.size(MenuDefaults.LeadingIconSize),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onCheckedChange = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        actions.onToggleSortActionFirst()
-                                    },
-                                    shapes = MenuDefaults.itemShape(index = 0, count = 2),
-                                )
-                                CheckableDropdownMenuItem(
-                                    text = { Text(stringResource(R.string.module_sort_enabled_first)) },
-                                    checked = uiState.sortEnabledFirst,
-                                    checkedLeadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            modifier = Modifier.size(MenuDefaults.LeadingIconSize),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onCheckedChange = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                        actions.onToggleSortEnabledFirst()
-                                    },
-                                    shapes = MenuDefaults.itemShape(index = 1, count = 2),
-                                )
-                            }
-                        }
+                        ManagerMoreIcon(contentDescription = stringResource(id = R.string.settings))
                     }
                 },
                 scrollBehavior = scrollBehavior,
-                searchContent = { bottomPadding, closeSearch ->
+                isContentScrolled = { listState.canScrollBackward },
+                searchContent = { topPadding, bottomPadding, closeSearch ->
                     val latestSearchResults = rememberUpdatedState(uiState.searchResults)
                     ScrollToTopOnChange(
                         searchListState,
@@ -347,6 +340,7 @@ fun ModulePagerMaterial(
                     ) { latestSearchResults.value }
                     ModuleList(
                         bottomInnerPadding = bottomPadding,
+                        topInnerPadding = topPadding,
                         modifier = Modifier.fillMaxSize(),
                         listState = searchListState,
                         displayModules = uiState.searchResults,
@@ -382,9 +376,16 @@ fun ModulePagerMaterial(
                     actions.onOpenFlash(uris)
                 }
 
-                SmallExtendedFloatingActionButton(
-                    modifier = Modifier.padding(bottom = bottomInnerPadding),
+                val fabBottomPadding = if (LocalUiStyle.current == UiStyle.Coui && !useNavigationRail(false)) {
+                    (bottomInnerPadding - 8.dp).coerceAtLeast(0.dp)
+                } else {
+                    bottomInnerPadding
+                }
+                ManagerFloatingActionButton(
+                    modifier = Modifier.padding(bottom = fabBottomPadding),
+                    size = 56.dp,
                     expanded = fabExpanded,
+                    showLabelInCoui = false,
                     onClick = {
                         // Select the zip files to install
                         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -393,8 +394,8 @@ fun ModulePagerMaterial(
                         }
                         selectZipLauncher.launch(intent)
                     },
-                    icon = { Icon(Icons.Filled.Add, moduleInstall) },
-                    text = { Text(text = moduleInstall) },
+                    icon = { ManagerAddIcon(moduleInstall) },
+                    label = moduleInstall,
                 )
             }
         },
@@ -408,10 +409,12 @@ fun ModulePagerMaterial(
             })
         }
     ) { innerPadding ->
+        val useCoui = LocalUiStyle.current == UiStyle.Coui
+        val listTopPadding = if (useCoui) innerPadding.calculateTopPadding() else 0.dp
         PullToRefreshBox(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(if (useCoui) innerPadding.withoutTopPadding() else innerPadding),
             isRefreshing = uiState.isRefreshing,
             onRefresh = {
                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -421,7 +424,7 @@ fun ModulePagerMaterial(
             state = pullToRefreshState,
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = listTopPadding),
                     isRefreshing = uiState.isRefreshing,
                     state = pullToRefreshState,
                 )
@@ -431,6 +434,7 @@ fun ModulePagerMaterial(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(top = listTopPadding)
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -452,6 +456,7 @@ fun ModulePagerMaterial(
             ) { latestModuleList.value }
             ModuleList(
                 bottomInnerPadding = bottomInnerPadding,
+                topInnerPadding = listTopPadding,
                 modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
                 listState = listState,
                 displayModules = uiState.moduleList,
@@ -463,7 +468,7 @@ fun ModulePagerMaterial(
     }
 
     ModuleShortcutSheet(
-        show = showShortcutDialog.value,
+        show = showShortcutDialog,
         shortcutState = shortcutState,
         onDismiss = { showShortcutDialog.value = false },
         onPickShortcutIcon = { pickShortcutIconLauncher.launch("image/*") },
@@ -488,15 +493,18 @@ private fun ModuleList(
     actions: ModuleActions,
     onModuleAddShortcut: (Module, ShortcutType) -> Unit,
     closeSearch: () -> Unit? = {},
+    topInnerPadding: Dp = 0.dp,
 ) {
     val loadingDialog = rememberLoadingDialog()
     LazyColumn(
         state = listState,
+        overscrollEffect = rememberManagerOverscrollEffect(),
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(13.dp),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
+            top = topInnerPadding,
             bottom = 16.dp + bottomInnerPadding + 56.dp + 16.dp
         ),
     ) {
@@ -539,14 +547,13 @@ private fun ModuleList(
 
 @Composable
 private fun ModuleShortcutSheet(
-    show: Boolean,
+    show: MutableState<Boolean>,
     shortcutState: ModuleShortcutState,
     onDismiss: () -> Unit,
     onPickShortcutIcon: () -> Unit,
     onDeleteShortcut: () -> Unit,
     onConfirmShortcut: () -> Unit,
 ) {
-    if (!show) return
     val context = LocalContext.current
     val resources = LocalResources.current
 
@@ -557,13 +564,7 @@ private fun ModuleShortcutSheet(
         Toast.makeText(context, resources.getString(R.string.module_shortcut_scheme_copied), Toast.LENGTH_SHORT).show()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        )
-    ) {
+    val content: @Composable () -> Unit = {
         WindowNavigationEventBridge()
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -691,6 +692,27 @@ private fun ModuleShortcutSheet(
             }
         }
     }
+    if (LocalUiStyle.current == UiStyle.Coui) {
+        BottomSheet(
+            visible = show,
+            onDismissRequest = onDismiss,
+            showDragHandle = true,
+            scrollableContent = false,
+        ) {
+            content()
+        }
+    } else if (show.value) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            shape = expressiveBottomSheetShape(),
+            sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            ),
+        ) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -712,6 +734,18 @@ private fun ModuleItem(
     val canOpenWebUi = module.hasWebUi && !module.remove && module.enabled
     val cardInteractionSource = remember { MutableInteractionSource() }
     val descriptionInteractionSource = remember { MutableInteractionSource() }
+    val useCoui = LocalUiStyle.current == UiStyle.Coui
+    val colors = MaterialTheme.colorScheme
+    val actionSurface = when {
+        !useCoui -> colors.secondaryContainer
+        CouiTheme.isDark -> colors.onSurface.copy(alpha = 0.08f).compositeOver(colors.surfaceBright)
+        else -> colors.background
+    }
+    val actionContent = if (useCoui) colors.onSurface else colors.onSecondaryContainer
+    val actionShape = if (useCoui) CircleShape else ButtonDefaults.filledTonalShape
+    val actionModifier = if (useCoui) Modifier.size(40.dp) else Modifier.defaultMinSize(52.dp, 32.dp)
+    val actionPadding = if (useCoui) PaddingValues(0.dp) else ButtonDefaults.TextButtonContentPadding
+    val actionIconSize = if (useCoui) 18.dp else 20.dp
 
     TonalCard(
         modifier = Modifier.fillMaxWidth(),
@@ -743,7 +777,7 @@ private fun ModuleItem(
                 ) {
                     Text(
                         text = module.name,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (useCoui) FontWeight.Bold else FontWeight.SemiBold,
                         style = MaterialTheme.typography.titleMedium,
                         lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
                         textDecoration = textDecoration,
@@ -774,7 +808,7 @@ private fun ModuleItem(
                         enabled = !module.update,
                         checked = module.enabled,
                         onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            if (!useCoui) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                             onCheckChanged(it)
                         }
                     )
@@ -833,7 +867,7 @@ private fun ModuleItem(
                 }
             }
 
-            HorizontalDivider(thickness = Dp.Hairline)
+            TonalCardDivider(color = colors.outlineVariant)
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -843,6 +877,8 @@ private fun ModuleItem(
             ) {
                 val hasUpdate = updateUrl.isNotEmpty()
                 val actionButtonsEnabled = !module.remove && module.enabled
+                val showUpdateLabel = !module.hasActionScript || !module.hasWebUi
+                val showUninstallLabel = !module.hasActionScript && !module.hasWebUi || !hasUpdate
 
                 AnimatedVisibility(
                     visible = actionButtonsEnabled,
@@ -857,20 +893,24 @@ private fun ModuleItem(
                                     closeSearch()
                                 },
                                 onLongClick = { onAddShortcut(ShortcutType.Action) },
-                                modifier = Modifier.defaultMinSize(52.dp, 32.dp),
-                                shape = ButtonDefaults.filledTonalShape,
+                                modifier = actionModifier,
+                                shape = actionShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    containerColor = actionSurface,
+                                    contentColor = actionContent,
                                 ),
-                                contentPadding = ButtonDefaults.TextButtonContentPadding
+                                contentPadding = actionPadding,
                             ) {
                                 Icon(
-                                    modifier = Modifier.size(20.dp),
-                                    imageVector = Icons.Outlined.PlayArrow,
-                                    contentDescription = null
+                                    modifier = Modifier.size(actionIconSize),
+                                    imageVector = if (useCoui) {
+                                        ImageVector.vectorResource(R.drawable.manager_coui_module_play)
+                                    } else {
+                                        Icons.Outlined.PlayArrow
+                                    },
+                                    contentDescription = if (useCoui) stringResource(R.string.action) else null,
                                 )
-                                if (!module.hasWebUi && !hasUpdate) {
+                                if (!useCoui && !module.hasWebUi && !hasUpdate) {
                                     Text(
                                         modifier = Modifier.padding(start = 7.dp),
                                         text = stringResource(R.string.action),
@@ -888,20 +928,20 @@ private fun ModuleItem(
                                     closeSearch()
                                 },
                                 onLongClick = { onAddShortcut(ShortcutType.WebUI) },
-                                modifier = Modifier.defaultMinSize(52.dp, 32.dp),
-                                shape = ButtonDefaults.filledTonalShape,
+                                modifier = actionModifier,
+                                shape = actionShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    containerColor = actionSurface,
+                                    contentColor = actionContent,
                                 ),
-                                contentPadding = ButtonDefaults.TextButtonContentPadding
+                                contentPadding = actionPadding,
                             ) {
                                 Icon(
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(actionIconSize),
                                     imageVector = Icons.Outlined.Code,
-                                    contentDescription = null
+                                    contentDescription = if (useCoui) stringResource(R.string.open) else null,
                                 )
-                                if (!module.hasActionScript && !hasUpdate) {
+                                if (!useCoui && !module.hasActionScript && !hasUpdate) {
                                     Text(
                                         modifier = Modifier.padding(start = 7.dp),
                                         fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
@@ -923,18 +963,22 @@ private fun ModuleItem(
                 ) {
                     Row {
                         Button(
-                            modifier = Modifier.defaultMinSize(52.dp, 32.dp),
+                            modifier = if (showUpdateLabel) Modifier.defaultMinSize(52.dp, 32.dp) else actionModifier,
                             enabled = !module.remove,
                             onClick = onUpdate,
-                            shape = ButtonDefaults.textShape,
-                            contentPadding = ButtonDefaults.TextButtonContentPadding
+                            shape = when {
+                                !useCoui -> ButtonDefaults.textShape
+                                showUpdateLabel -> CouiCapsuleShape
+                                else -> CircleShape
+                            },
+                            contentPadding = if (showUpdateLabel) ButtonDefaults.TextButtonContentPadding else actionPadding,
                         ) {
                             Icon(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(actionIconSize),
                                 imageVector = Icons.Outlined.Download,
-                                contentDescription = null
+                                contentDescription = if (useCoui && !showUpdateLabel) stringResource(R.string.module_update) else null,
                             )
-                            if (!module.hasActionScript || !module.hasWebUi) {
+                            if (showUpdateLabel) {
                                 Text(
                                     modifier = Modifier.padding(start = 7.dp),
                                     fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
@@ -949,26 +993,39 @@ private fun ModuleItem(
                 }
 
                 FilledTonalButton(
-                    modifier = Modifier.defaultMinSize(52.dp, 32.dp),
+                    modifier = if (showUninstallLabel) Modifier.defaultMinSize(52.dp, 32.dp) else actionModifier,
                     onClick = onUninstallClicked,
-                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                    shape = if (useCoui && showUninstallLabel) CouiCapsuleShape else actionShape,
+                    colors = if (useCoui) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = actionSurface,
+                            contentColor = if (module.remove) actionContent else colors.error,
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    },
+                    contentPadding = if (showUninstallLabel) ButtonDefaults.TextButtonContentPadding else actionPadding,
                 ) {
                     if (!module.remove) {
                         Icon(
-                            modifier = Modifier.size(20.dp),
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = null,
+                            modifier = Modifier.size(actionIconSize),
+                            imageVector = if (useCoui) {
+                                ImageVector.vectorResource(R.drawable.manager_coui_module_trash)
+                            } else {
+                                Icons.Outlined.Delete
+                            },
+                            contentDescription = if (useCoui && !showUninstallLabel) stringResource(R.string.uninstall) else null,
                         )
                     } else {
                         Icon(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(actionIconSize)
                                 .rotate(180f),
                             imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
+                            contentDescription = if (useCoui && !showUninstallLabel) stringResource(R.string.undo) else null,
                         )
                     }
-                    if (!module.hasActionScript && !module.hasWebUi || !hasUpdate) {
+                    if (showUninstallLabel) {
                         Text(
                             modifier = Modifier.padding(start = 7.dp),
                             fontFamily = MaterialTheme.typography.labelMedium.fontFamily,

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide Studio: brick-wall-shield, Fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:pivotX="12" android:pivotY="12" android:scaleX="0.92" android:scaleY="0.92">
+        <!-- Filled geometry -->
+        <path
+            android:pathData="M7 2L5 2Q2 2 2 5L2 8L7 8L7 2Z
+                M15 8L15 2L9 2L9 8L15 8Z
+                M17 8L17 2L19 2Q22 2 22 5L22 8L17 8Z
+                M11 10L2 10L2 14L11 14L11 10Z
+                M13 10L13 10.71Q13.646 10.501 14.5 10.501Q14.893 10.501 15.506 10L13 10Z
+                M20.495 10Q20.769 10.225 21 10.348Q21.283 10.5 21.5 10.5Q21.76 10.5 22 10.519L22 10L20.495 10Z
+                M18.499 22.918Q23 21.349 23 17.5L23 14Q23 12.5 21.5 12.5Q20.311 12.5 19.038 11.387Q19.025 11.376 19.012 11.365Q17.998 10.537 16.986 11.368Q16.974 11.378 16.962 11.388Q15.688 12.501 14.5 12.501Q13.003 12.501 13 14L13 17.499Q13 21.354 17.5 22.911Q17.993 23.09 18.499 22.918Z
+                M21 14.473L21 17.5Q21 19.863 18.009 20.97Q15 19.872 15 17.499L15 14.474Q16.532 14.309 18 13.127Q19.468 14.308 21 14.473Z
+                M7 16L2 16L2 19Q2 22 5 22L7 22L7 16Z
+                M9 16L9 22L12.49 22Q12.107 21.527 11.822 21Q11.565 20.524 11.388 20.004L11.387 20Q11 18.857 11 17.499L11 16L9 16Z"
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd" />
+    </group>
+</vector>

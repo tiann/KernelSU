@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide Studio: pencil, Fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:pivotX="12" android:pivotY="12" android:scaleX="0.92" android:scaleY="0.92">
+        <!-- Filled geometry -->
+        <path
+            android:pathData="M19.706 9.708L8.534 20.869Q8.003 21.397 7.288 21.615L2.934 22.935Q2.074 23.194 1.44 22.561Q0.806 21.928 1.063 21.07L1.063 21.068L1.064 21.066L1.064 21.064L2.385 16.713Q2.606 15.995 3.136 15.466L14.292 4.294L14.292 4.293Q14.294 4.292 14.295 4.291L16.481 2.118Q17.6 0.999 19.181 1Q20.763 1 21.882 2.118Q24.582 4.819 21.883 7.517L19.709 9.705L19.708 9.706L19.707 9.707L19.707 9.707L19.707 9.707L19.706 9.708Z
+                M18.998 7.584L20.465 6.107Q21 5.572 21 4.819Q21 4.065 20.467 3.533Q19.935 3 19.181 3Q18.428 3 17.895 3.532L16.416 5.002L18.998 7.584Z"
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd" />
+    </group>
+</vector>

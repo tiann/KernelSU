@@ -16,6 +16,8 @@ import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ksuApp
+import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
 import me.weishu.kernelsu.ui.theme.ColorMode
 
@@ -36,6 +38,7 @@ class SettingsViewModel(
             val checkModuleUpdate = repo.checkModuleUpdate
             val themeMode = repo.themeMode
             val miuixMonet = repo.miuixMonet
+            val couiKeyColor = repo.couiKeyColor
             val keyColor = repo.keyColor
             val enablePredictiveBack = repo.enablePredictiveBack
             val enableSwipeDismiss = repo.enableSwipeDismiss
@@ -87,18 +90,19 @@ class SettingsViewModel(
                 repo.getShellSuAdbOnlyPersistValue() == 1L
             }
             val isDefaultUmountModules = repo.isDefaultUmountModules()
-            val uiMode = repo.uiMode
+            val uiStyle = UiStyle.fromValue(repo.uiMode)
             val autoJailbreak = repo.autoJailbreak
             val useSoftReboot = repo.useSoftReboot
             val isLateLoadMode = Natives.isLateLoadMode
 
             _uiState.update {
                 it.copy(
-                    uiMode = uiMode,
+                    uiStyle = uiStyle,
                     checkUpdate = checkUpdate,
                     checkModuleUpdate = checkModuleUpdate,
                     themeMode = themeMode,
                     miuixMonet = miuixMonet,
+                    couiKeyColor = couiKeyColor,
                     keyColor = keyColor,
                     enablePredictiveBack = enablePredictiveBack,
                     enableSwipeDismiss = enableSwipeDismiss,
@@ -140,12 +144,12 @@ class SettingsViewModel(
         _uiState.update { it.copy(checkUpdate = enabled) }
     }
 
-    fun setUiMode(mode: String) {
-        val oldMode = repo.uiMode
+    fun setUiStyle(style: UiStyle) {
+        val oldMode = UiStyle.fromValue(repo.uiMode).mode
         val currentThemeMode = repo.themeMode
 
         val newThemeMode = when (oldMode) {
-            "material" if mode == "miuix" -> {
+            UiMode.Material if style.mode == UiMode.Miuix -> {
                 val colorMode = ColorMode.fromValue(currentThemeMode)
                 val baseMode = if (colorMode == ColorMode.DARK_AMOLED) 2 else currentThemeMode
                 if (repo.miuixMonet && !colorMode.isMonet) {
@@ -155,7 +159,7 @@ class SettingsViewModel(
                 } else baseMode
             }
 
-            "miuix" if mode == "material" -> {
+            UiMode.Miuix if style.mode == UiMode.Material -> {
                 val colorMode = ColorMode.fromValue(currentThemeMode)
                 if (colorMode.isMonet) {
                     colorMode.toNonMonetMode()
@@ -165,9 +169,9 @@ class SettingsViewModel(
             else -> currentThemeMode
         }
 
-        repo.uiMode = mode
+        repo.uiMode = style.value
         repo.themeMode = newThemeMode
-        _uiState.update { it.copy(uiMode = mode, themeMode = newThemeMode) }
+        _uiState.update { it.copy(uiStyle = style, themeMode = newThemeMode) }
     }
 
     fun setCheckModuleUpdate(enabled: Boolean) {
@@ -176,8 +180,8 @@ class SettingsViewModel(
     }
 
     fun setThemeMode(mode: Int) {
-        val currentUiMode = repo.uiMode
-        val effectiveMode = if (currentUiMode == "miuix" && _uiState.value.miuixMonet) {
+        val currentUiMode = UiStyle.fromValue(repo.uiMode).mode
+        val effectiveMode = if (currentUiMode == UiMode.Miuix && _uiState.value.miuixMonet) {
             mode + 3
         } else {
             mode
@@ -207,6 +211,11 @@ class SettingsViewModel(
     fun setKeyColor(color: Int) {
         repo.keyColor = color
         _uiState.update { it.copy(keyColor = color) }
+    }
+
+    fun setCouiKeyColor(color: Int?) {
+        repo.couiKeyColor = color
+        _uiState.update { it.copy(couiKeyColor = color) }
     }
 
     fun setColorStyle(style: String) {

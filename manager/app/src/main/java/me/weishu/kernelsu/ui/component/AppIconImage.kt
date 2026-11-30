@@ -29,32 +29,41 @@ import me.weishu.kernelsu.ui.util.AppIconCache
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
-private data class IconKey(val uid: Int, val packageName: String, val sourceDir: String?)
+private data class IconKey(
+    val uid: Int,
+    val packageName: String,
+    val sourceDir: String?,
+    val size: Int,
+    val withShadow: Boolean,
+)
 
 @Composable
 fun AppIconImage(
     modifier: Modifier = Modifier,
     applicationInfo: ApplicationInfo,
     label: String,
+    withShadow: Boolean = true,
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
     val targetSizePx = with(density) { 48.dp.roundToPx() }
 
-    val iconKey = IconKey(applicationInfo.uid, applicationInfo.packageName, applicationInfo.sourceDir)
+    val iconKey = IconKey(
+        applicationInfo.uid, applicationInfo.packageName, applicationInfo.sourceDir, targetSizePx, withShadow,
+    )
 
     Box(modifier = modifier) {
         val initiallyCached = remember(iconKey) {
-            AppIconCache.getCached(applicationInfo, targetSizePx) != null
+            AppIconCache.getCached(applicationInfo, targetSizePx, withShadow) != null
         }
 
         var appBitmap by remember(iconKey) {
-            mutableStateOf(AppIconCache.getCached(applicationInfo, targetSizePx))
+            mutableStateOf(AppIconCache.getCached(applicationInfo, targetSizePx, withShadow))
         }
 
         if (!initiallyCached) {
             LaunchedEffect(iconKey) {
-                appBitmap = AppIconCache.loadIcon(context, applicationInfo, targetSizePx)
+                appBitmap = AppIconCache.loadIcon(context, applicationInfo, targetSizePx, withShadow)
             }
         }
 
@@ -92,13 +101,14 @@ fun AppIconImage(
     modifier: Modifier = Modifier,
     packageInfo: PackageInfo,
     label: String,
+    withShadow: Boolean = true,
 ) {
     val appInfo = packageInfo.applicationInfo
     if (appInfo == null) {
         PlaceHolderBox(modifier)
         return
     }
-    AppIconImage(modifier, appInfo, label)
+    AppIconImage(modifier, appInfo, label, withShadow)
 }
 
 @Composable

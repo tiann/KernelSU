@@ -20,6 +20,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
 
+import me.weishu.kernelsu.ui.UiMode;
+import me.weishu.kernelsu.ui.UiStyle;
+
 /**
  * Handler class to open files from file system by root access
  * For more information about android storage please refer to
@@ -196,9 +199,9 @@ public final class SuFilePathHandler implements WebViewAssetLoader.PathHandler {
         if ("internal/colors.css".equals(path)) {
             SharedPreferences prefs = mContext.getSharedPreferences("settings", Context.MODE_PRIVATE);
             int colorMode = prefs.getInt("color_mode", 0);
-            String uiMode = prefs.getString("ui_mode", "miuix");
+            UiMode uiMode = UiStyle.fromValue(prefs.getString("ui_mode", null)).getMode();
             String css = "";
-            if ((colorMode >= 3 && colorMode <= 6) || "material".equals(uiMode)) {
+            if ((colorMode >= 3 && colorMode <= 6) || uiMode == UiMode.Material) {
                 css = MonetColorsProvider.INSTANCE.getColorsCss();
             }
             return new WebResourceResponse(

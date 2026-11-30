@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lucide Studio: package, Fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Filled geometry -->
+    <path
+        android:pathData="M21.573 6.495Q21.985 7.18 22 7.981L22 16Q21.998 17.731 20.5 18.596L13.496 22.598Q13.255 22.738 13 22.829L13 12.579L12.497 12.867Q12.384 12.933 12.257 12.966Q12.131 13 12 13Q11.869 13 11.742 12.966Q11.616 12.932 11.502 12.867L11 12.579L11 22.829Q10.742 22.736 10.498 22.595L3.504 18.598Q2.002 17.731 2 16.001L2 8L2 7.981Q2.015 7.18 2.427 6.495Q2.814 5.817 3.484 5.413Q3.494 5.407 3.504 5.402L7.004 3.402L10.5 1.404Q12 0.538 13.496 1.402L20.496 5.402Q20.506 5.407 20.516 5.413Q21.186 5.817 21.573 6.495Z
+            M7.5 5.422L14.488 9.421L13 10.274L12 10.847L11 10.273L5.019 6.839L7.5 5.422Z
+            M18.982 6.84L16.499 8.267L9.515 4.271L11.5 3.136Q12 2.847 12.504 3.138L18.982 6.84Z"
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd" />
+</vector>

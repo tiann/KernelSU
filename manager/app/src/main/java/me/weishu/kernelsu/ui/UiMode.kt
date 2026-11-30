@@ -2,18 +2,21 @@ package me.weishu.kernelsu.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 
-enum class UiMode(val value: String) {
-    Miuix("miuix"),
-    Material("material");
+enum class UiMode {
+    Miuix,
+    Material,
+}
+
+enum class UiStyle(val value: String, val label: String, val mode: UiMode) {
+    Miuix("miuix", "Miuix", UiMode.Miuix),
+    Material("material", "Material", UiMode.Material),
+    Coui("coui", "COUI", UiMode.Material);
 
     companion object {
-        fun fromValue(value: String): UiMode = when (value) {
-            Material.value -> Material
-            else -> Miuix
-        }
-
-        val DEFAULT_VALUE = Miuix.value
+        @JvmStatic
+        fun fromValue(value: String?): UiStyle = entries.find { it.value == value } ?: Miuix
     }
 }
 
 val LocalUiMode = staticCompositionLocalOf { UiMode.Miuix }
+val LocalUiStyle = staticCompositionLocalOf { UiStyle.Miuix }

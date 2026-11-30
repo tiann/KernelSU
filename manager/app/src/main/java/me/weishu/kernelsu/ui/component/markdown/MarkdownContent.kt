@@ -28,6 +28,7 @@ fun MarkdownContent(
     content: String,
     isMarkdown: Boolean,
     restrictedBaseUrl: String? = null,
+    scrollable: Boolean = true,
 ) {
     val uiMode = LocalUiMode.current
     var loaded by remember(content, isMarkdown) { mutableStateOf(false) }
@@ -52,7 +53,7 @@ fun MarkdownContent(
     ) {
         Box(
             modifier = Modifier
-                .verticalScroll(rememberScrollState())
+                .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
                 .graphicsLayer { this.alpha = alpha }
         ) {
             GithubMarkdown(

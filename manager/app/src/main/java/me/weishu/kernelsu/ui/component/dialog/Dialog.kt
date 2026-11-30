@@ -35,6 +35,7 @@ interface ConfirmDialogVisuals : Parcelable {
     val isHtml: Boolean
     val confirm: String?
     val dismiss: String?
+    val isDestructive: Boolean
 
     /** Registry-hosted content: rendered with JavaScript off and network locked to the registry. */
     val isRestricted: Boolean get() = false
@@ -49,6 +50,7 @@ private data class ConfirmDialogVisualsImpl(
     override val confirm: String?,
     override val dismiss: String?,
     override val isRestricted: Boolean = false,
+    override val isDestructive: Boolean = false,
 ) : ConfirmDialogVisuals {
     companion object {
         val Empty: ConfirmDialogVisuals = ConfirmDialogVisualsImpl("", "", isMarkdown = false, isHtml = false, confirm = null, dismiss = null)
@@ -83,6 +85,7 @@ interface ConfirmDialogHandle : DialogHandle {
         confirm: String? = null,
         dismiss: String? = null,
         restricted: Boolean = false,
+        destructive: Boolean = false,
     )
 
     suspend fun awaitConfirm(
@@ -256,9 +259,10 @@ private class ConfirmDialogHandleImpl(
         confirm: String?,
         dismiss: String?,
         restricted: Boolean,
+        destructive: Boolean,
     ) {
         coroutineScope.launch {
-            updateVisuals(ConfirmDialogVisualsImpl(title, content, markdown, html, confirm, dismiss, restricted))
+            updateVisuals(ConfirmDialogVisualsImpl(title, content, markdown, html, confirm, dismiss, restricted, destructive))
             show()
         }
     }

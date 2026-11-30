@@ -156,6 +156,7 @@
     <string name="settings_check_update_summary">在应用启动后自动检查是否有最新版</string>
     <string name="settings_enable_predictive_back">预测性返回手势</string>
     <string name="settings_enable_predictive_back_summary">启用对预测性返回手势的支持</string>
+    <string name="settings_enable_predictive_back_applying">正在应用预测性返回手势设置</string>
     <string name="settings_enable_swipe_dismiss">横移返回手势</string>
     <string name="settings_enable_swipe_dismiss_summary">从屏幕边缘横移返回上一页</string>
     <string name="settings_pager_gesture_mode">页面切换手势</string>
@@ -226,9 +227,13 @@
     <string name="settings_theme_mode_light">浅色</string>
     <string name="settings_theme_mode_dark">深色</string>
     <string name="settings_monet">启用 Monet 颜色</string>
+    <string name="settings_coui_native_colors">COUI 原生配色</string>
+    <string name="settings_coui_wallpaper_colors">壁纸取色</string>
     <string name="settings_key_color">强调色</string>
     <string name="settings_key_color_default">默认</string>
     <string name="settings_ui_mode">界面风格</string>
+    <string name="manager_search_hint">搜索</string>
+    <string name="manager_search_clear">清空搜索</string>
     <string name="settings_ui_mode_summary">选择应用的界面风格</string>
     <string name="settings_page_scale">界面缩放</string>
     <string name="settings_page_scale_summary">调整全局显示比例</string>

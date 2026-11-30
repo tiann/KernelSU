@@ -21,19 +21,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -50,6 +46,10 @@ import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.KeyEventBlocker
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
+import me.weishu.kernelsu.ui.component.material.managerVerticalScroll
+import me.weishu.kernelsu.ui.component.material.ManagerFloatingActionButton
+import me.weishu.kernelsu.ui.component.material.ManagerTopAppBar
+import me.weishu.kernelsu.ui.component.material.ManagerTopBarButton
 import me.weishu.kernelsu.ui.component.material.SnackBarHost
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
@@ -95,14 +95,14 @@ fun ExecuteModuleActionScreenMaterial(
                 modifier = Modifier.let { if (state.isComplete) it else it.safeDrawingPadding() })
         },
         topBar = {
-            TopAppBar(
+            ManagerTopAppBar(
                 title = { Text(state.title ?: stringResource(R.string.action)) },
                 colors = expressiveTopAppBarColors(),
                 navigationIcon = {
                     TopBarBackButton(onClick = actions.onBack)
                 },
                 actions = {
-                    IconButton(onClick = actions.onSaveLog) {
+                    ManagerTopBarButton(onClick = actions.onSaveLog) {
                         Icon(
                             imageVector = Icons.Filled.Save,
                             contentDescription = stringResource(R.string.save_log)
@@ -113,11 +113,11 @@ fun ExecuteModuleActionScreenMaterial(
         },
         floatingActionButton = {
             if (state.isComplete) {
-                SmallExtendedFloatingActionButton(
+                ManagerFloatingActionButton(
                     onClick = actions.onClose,
                     expanded = fabExpanded,
                     icon = { Icon(Icons.Filled.Close, null) },
-                    text = { Text(stringResource(R.string.close)) },
+                    label = stringResource(R.string.close),
                     modifier = Modifier.padding(
                         bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                                 WindowInsets.captionBar.asPaddingValues().calculateBottomPadding(),
@@ -141,7 +141,7 @@ fun ExecuteModuleActionScreenMaterial(
                     start = innerPadding.calculateStartPadding(layoutDirection),
                     end = innerPadding.calculateEndPadding(layoutDirection),
                 )
-                .verticalScroll(scrollState)
+                .managerVerticalScroll(scrollState)
         ) {
             LaunchedEffect(state.text) {
                 scrollState.animateScrollTo(scrollState.maxValue)

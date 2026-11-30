@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- COUI-Kit v0.0.1-alpha23, coui_back_filled.xml. The caller supplies the tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:name="Back"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:autoMirrored="true">
+    <path
+        android:pathData="M10.1,4.4L2.5,12M2.5,12L10.1,19.6M2.5,12L21.5,12.001"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

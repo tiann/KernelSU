@@ -121,7 +121,11 @@ fun ConfirmDialogMiuix(
                                 dismissState?.invoke()
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
+                            colors = if (visuals.isDestructive) {
+                                ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+                            } else {
+                                ButtonDefaults.textButtonColorsPrimary()
+                            }
                         )
                     }
                 }
