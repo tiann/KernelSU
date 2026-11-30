@@ -144,12 +144,17 @@ fun install() {
     Log.w(TAG, "install result: $result, cost: ${SystemClock.elapsedRealtime() - start}ms")
 }
 
-fun listModules(): String {
+fun listModules(requireSuccess: Boolean = false): String {
     val shell = getRootShell()
 
-    val out = shell.newJob()
-        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec().out
-    return out.joinToString("\n").ifBlank { "[]" }
+    val result = shell.newJob()
+        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec()
+    val output = result.out.joinToString("\n")
+    if (requireSuccess) {
+        check(result.isSuccess) { "module list failed: code=${result.code}" }
+        return output
+    }
+    return output.ifBlank { "[]" }
 }
 
 fun getModuleCount(): Int {
