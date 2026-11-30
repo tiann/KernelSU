@@ -5,9 +5,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
@@ -37,13 +37,33 @@ import com.itos.coui.text.rememberCouiTextStyle
 
 internal val LocalCouiListSurface = staticCompositionLocalOf { false }
 internal val LocalCouiListIconScale = staticCompositionLocalOf { 1f }
-internal val CouiGroupEdgePadding = 2.dp
+private val CouiGroupEdgePadding = 2.dp
+internal val LocalCouiItemEdges = staticCompositionLocalOf { CouiItemEdges() }
+
+internal data class CouiItemEdges(val top: Dp = 0.dp, val bottom: Dp = 0.dp) {
+    val contentPadding: PaddingValues
+        get() = PaddingValues(
+            start = CouiPageDefaults.rowPadding,
+            top = CouiPageDefaults.contentPadding + top,
+            end = CouiPageDefaults.rowPadding,
+            bottom = CouiPageDefaults.contentPadding + bottom,
+        )
+
+    fun applyMinHeight(modifier: Modifier): Modifier =
+        if (top == 0.dp && bottom == 0.dp) modifier
+        else modifier.defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight + top + bottom)
+}
+
+internal fun couiGroupItemEdges(first: Boolean, last: Boolean): CouiItemEdges =
+    CouiItemEdges(
+        top = if (first && !last) CouiGroupEdgePadding else 0.dp,
+        bottom = if (last && !first) CouiGroupEdgePadding else 0.dp,
+    )
 
 @Composable
 internal fun CouiListGroup(
     modifier: Modifier,
     title: String,
-    itemCount: Int,
     content: @Composable () -> Unit,
 ) {
     Group(
@@ -59,9 +79,7 @@ internal fun CouiListGroup(
         },
         title = title,
     ) {
-        if (itemCount > 1) Spacer(Modifier.height(CouiGroupEdgePadding))
         CompositionLocalProvider(LocalCouiListSurface provides true, content = content)
-        if (itemCount > 1) Spacer(Modifier.height(CouiGroupEdgePadding))
     }
 }
 
@@ -97,6 +115,7 @@ internal fun CouiListItem(
     trailingContent: @Composable (() -> Unit)? = null,
 ) {
     val colors = CouiPageDefaults.themeColors()
+    val edges = LocalCouiItemEdges.current
     val titleColor = if (enabled) colors.title else colors.disabled
     val summaryColor = if (enabled) colors.summary else colors.disabled
     val nativeClick = onLongClick == null && interactionSource == null && role == null && !hoverLocked
@@ -124,8 +143,10 @@ internal fun CouiListItem(
     val highlighted = enabled && ((selected == true && highlightSelected) || (checked == true && role != Role.Switch))
     val row: @Composable (Modifier) -> Unit = { rowModifier ->
         Item(
-            modifier = (if (highlighted) rowModifier.background(colors.accent.copy(alpha = 0.12f)) else rowModifier)
-                .then(interaction),
+            modifier = edges.applyMinHeight(
+                if (highlighted) rowModifier.background(colors.accent.copy(alpha = 0.12f)) else rowModifier,
+            ).then(interaction),
+            contentPadding = edges.contentPadding,
             // The caller owns slot dimensions, including application icons larger than 24dp.
             iconSize = Dp.Unspecified,
             icon = leadingContent?.let {

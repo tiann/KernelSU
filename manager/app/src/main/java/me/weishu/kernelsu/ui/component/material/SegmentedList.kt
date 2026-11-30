@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -130,10 +128,13 @@ fun SegmentedColumn(
     if (content.isEmpty()) return
 
     if (LocalUiStyle.current == UiStyle.Coui) {
-        CouiListGroup(modifier, title, itemCount = content.size) {
+        CouiListGroup(modifier, title) {
             content.forEachIndexed { index, itemContent ->
                 if (index > 0) CouiDivider(startIndent = couiDividerStartIndent)
-                itemContent()
+                CompositionLocalProvider(
+                    LocalCouiItemEdges provides couiGroupItemEdges(index == 0, index == content.lastIndex),
+                    content = itemContent,
+                )
             }
         }
         return
@@ -193,7 +194,8 @@ fun SegmentedColumn(
 
     if (LocalUiStyle.current == UiStyle.Coui) {
         val firstVisible = entries.indexOfFirst { it.visible }
-        CouiListGroup(modifier, title, itemCount = entries.count { it.visible }) {
+        val lastVisible = entries.indexOfLast { it.visible }
+        CouiListGroup(modifier, title) {
             entries.forEachIndexed { index, entry ->
                 key(entry.key) {
                     AnimatedVisibility(
@@ -203,7 +205,10 @@ fun SegmentedColumn(
                     ) {
                         Column {
                             if (firstVisible >= 0 && index > firstVisible) CouiDivider()
-                            entry.content()
+                            CompositionLocalProvider(
+                                LocalCouiItemEdges provides couiGroupItemEdges(index == firstVisible, index == lastVisible),
+                                content = entry.content,
+                            )
                         }
                     }
                 }
@@ -322,9 +327,10 @@ fun SegmentedItem(
             bottomEnd = if (index == count - 1) radius else 0.dp,
         )
         CouiListSurface(shape = shape) {
-            if (count > 1 && index == 0) Spacer(Modifier.height(CouiGroupEdgePadding))
-            content()
-            if (count > 1 && index == count - 1) Spacer(Modifier.height(CouiGroupEdgePadding))
+            CompositionLocalProvider(
+                LocalCouiItemEdges provides couiGroupItemEdges(index == 0, index == count - 1),
+                content = content,
+            )
         }
         return
     }
@@ -343,7 +349,8 @@ fun SegmentedItemContainer(
 ) {
     if (LocalUiStyle.current == UiStyle.Coui) {
         if (LocalCouiListSurface.current) {
-            Column(modifier = modifier.fillMaxWidth()) { content() }
+            val edges = LocalCouiItemEdges.current
+            Column(modifier = modifier.fillMaxWidth().padding(top = edges.top, bottom = edges.bottom)) { content() }
         } else {
             CouiListSurface(modifier, content = content)
         }

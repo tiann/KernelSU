@@ -33,6 +33,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,8 @@ import me.weishu.kernelsu.ui.LocalUiStyle
 import me.weishu.kernelsu.ui.UiStyle
 import me.weishu.kernelsu.ui.component.AppIconImage
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
+import me.weishu.kernelsu.ui.component.material.CouiItemEdges
+import me.weishu.kernelsu.ui.component.material.LocalCouiItemEdges
 import me.weishu.kernelsu.ui.component.material.ManagerMoreIcon
 import me.weishu.kernelsu.ui.component.material.ManagerPlainListItem
 import me.weishu.kernelsu.ui.component.material.ManagerTopBarButton
@@ -335,27 +338,13 @@ fun SuperUserPagerMaterial(
                     }
                     SegmentedItem(index = index, count = uiState.groupedApps.size) {
                         if (useCoui && index > 0) CouiDivider(startIndent = SuperUserDividerStartIndent)
-                        Column {
-                            GroupItem(
-                                group = group,
-                                selected = expanded,
-                                onToggleExpand = onToggleExpand,
-                            ) {
-                                actions.onOpenProfile(group)
-                            }
-                            AnimatedVisibility(
-                                visible = expanded && group.apps.size > 1,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column {
-                                    group.apps.forEach { app ->
-                                        SimpleAppItem(app = app) {
-                                            actions.onOpenProfile(group)
-                                        }
-                                    }
-                                }
-                            }
+                        SuperUserGroupRows(
+                            group = group,
+                            selected = expanded,
+                            showChildren = expanded && group.apps.size > 1,
+                            onToggleExpand = onToggleExpand,
+                        ) {
+                            actions.onOpenProfile(group)
                         }
                     }
                 }
@@ -370,28 +359,48 @@ private fun SearchGroupItem(
     closeSearch: () -> Unit,
     onOpenProfile: (GroupedApps) -> Unit,
 ) {
+    SuperUserGroupRows(
+        group = group,
+        selected = false,
+        showChildren = group.apps.size > 1,
+        onToggleExpand = {},
+        highlightMatches = true,
+    ) {
+        closeSearch()
+        onOpenProfile(group)
+    }
+}
+
+@Composable
+private fun SuperUserGroupRows(
+    group: GroupedApps,
+    selected: Boolean,
+    showChildren: Boolean,
+    onToggleExpand: () -> Unit,
+    highlightMatches: Boolean = false,
+    onOpenProfile: () -> Unit,
+) {
+    val edges = LocalCouiItemEdges.current
     Column {
-        GroupItem(
-            group = group,
-            selected = false,
-            onToggleExpand = {},
+        CompositionLocalProvider(
+            LocalCouiItemEdges provides if (showChildren) edges.copy(bottom = 0.dp) else edges,
         ) {
-            closeSearch()
-            onOpenProfile(group)
+            GroupItem(group, selected, onToggleExpand, onOpenProfile)
         }
         AnimatedVisibility(
-            visible = group.apps.size > 1,
+            visible = showChildren,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
             Column {
-                group.apps.forEach { app ->
-                    SimpleAppItem(
-                        app = app,
-                        matched = group.matchedIdentifiers.contains(app.displayIdentifier),
-                    ) {
-                        closeSearch()
-                        onOpenProfile(group)
+                group.apps.forEachIndexed { index, app ->
+                    val bottom = if (showChildren && index == group.apps.lastIndex) edges.bottom else 0.dp
+                    CompositionLocalProvider(LocalCouiItemEdges provides CouiItemEdges(bottom = bottom)) {
+                        SimpleAppItem(
+                            app = app,
+                            matched = highlightMatches && group.matchedIdentifiers.contains(app.displayIdentifier),
+                            onNavigate = onOpenProfile,
+                        )
                     }
                 }
             }

@@ -35,8 +35,10 @@ fun ManagerPlainListItem(
     content: @Composable () -> Unit,
 ) {
     if (LocalUiStyle.current == UiStyle.Coui) {
+        val edges = LocalCouiItemEdges.current
         Item(
-            modifier = modifier.clip(couiListItemShape).background(colors.containerColor),
+            modifier = edges.applyMinHeight(modifier.clip(couiListItemShape).background(colors.containerColor)),
+            contentPadding = edges.contentPadding,
             icon = leadingContent?.let { icon ->
                 { CompositionLocalProvider(LocalContentColor provides colors.leadingContentColor, content = icon) }
             },

@@ -4,9 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -54,7 +52,7 @@ import com.itos.coui.theme.CouiTheme
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.LocalUiStyle
 import me.weishu.kernelsu.ui.UiStyle
-import me.weishu.kernelsu.ui.component.material.CouiGroupEdgePadding
+import me.weishu.kernelsu.ui.component.material.couiGroupItemEdges
 import me.weishu.kernelsu.ui.component.material.expressiveBottomSheetShape
 import me.weishu.kernelsu.ui.component.material.SegmentedCheckboxItem
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
@@ -175,23 +173,23 @@ private fun <T> MultiSelectContent(
                     .couiVerticalScroll(scroll, enabled = visible)
                     .padding(bottom = 24.dp),
             ) {
-                if (filteredItems.size > 1) Spacer(Modifier.height(CouiGroupEdgePadding))
                 filteredItems.forEachIndexed { index, item ->
                     key(item) {
                         if (index > 0) CouiDivider()
                         val checked = item in selectedItems
                         val interaction = remember { MutableInteractionSource() }
                         val summary = itemSubtitle(item)
+                        val edges = couiGroupItemEdges(index == 0, index == filteredItems.lastIndex)
                         CouiItem(
-                            modifier = Modifier.couiButtonFeedback(dark, interaction, visible, list = true)
+                            modifier = edges.applyMinHeight(Modifier).couiButtonFeedback(dark, interaction, visible, list = true)
                                 .toggleable(checked, interaction, null, visible, Role.Checkbox) { updateSelection(item, it) },
+                            contentPadding = edges.contentPadding,
                             title = { CouiText(text = itemTitle(item), kind = CouiTextKind.ItemTitle) },
                             summary = summary?.let { { CouiText(text = it, kind = CouiTextKind.ItemSummary) } },
                             trailing = { CouiCheckbox(checked = checked, enabled = visible) },
                         )
                     }
                 }
-                if (filteredItems.size > 1) Spacer(Modifier.height(CouiGroupEdgePadding))
             }
         }
     } else {
