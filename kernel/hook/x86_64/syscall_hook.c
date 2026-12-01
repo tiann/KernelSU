@@ -6,6 +6,7 @@
 #include <linux/mutex.h>
 #include <linux/nospec.h>
 #include <asm/cacheflush.h>
+#include "infra/icall.h"
 #include "infra/symbol_resolver.h"
 #include "../patch_memory.h"
 #include "arch.h"
@@ -165,7 +166,7 @@ static long __nocfi ksu_syscall_dispatcher(const struct pt_regs *regs)
     if (likely(orig_nr >= 0 && orig_nr < __NR_syscalls)) {
         ksu_syscall_hook_fn fn = READ_ONCE(syscall_hooks[orig_nr]);
         if (likely(fn))
-            return fn(orig_nr, regs);
+            return KSU_ICALL(fn, orig_nr, regs);
     }
 
     return -ENOSYS;
@@ -240,7 +241,7 @@ static __always_inline bool my_do_syscall_x64(struct pt_regs *regs, int nr)
 
     if (likely(unr < NR_syscalls)) {
         unr = array_index_nospec(unr, NR_syscalls);
-        regs->ax = ksu_syscall_table[unr](regs);
+        regs->ax = KSU_ICALL(ksu_syscall_table[unr], regs);
         return true;
     }
     return false;
@@ -248,7 +249,7 @@ static __always_inline bool my_do_syscall_x64(struct pt_regs *regs, int nr)
 
 static void __nocfi my_do_syscall_64(struct pt_regs *regs, int nr)
 {
-    nr = syscall_enter_from_user_mode_fn(regs, nr);
+    nr = KSU_ICALL(syscall_enter_from_user_mode_fn, regs, nr);
     // Pick up the tracepoint's nr rewrite unless the syscall is skipped (-1, e.g. seccomp)
     if (nr != -1)
         nr = syscall_get_nr(current, regs);
@@ -260,7 +261,7 @@ static void __nocfi my_do_syscall_64(struct pt_regs *regs, int nr)
         regs->ax = -ENOSYS;
     }
 
-    syscall_exit_to_user_mode_fn(regs);
+    KSU_ICALL(syscall_exit_to_user_mode_fn, regs);
 }
 #endif
 #endif
