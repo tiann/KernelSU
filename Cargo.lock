@@ -1369,7 +1369,7 @@ dependencies = [
 [[package]]
 name = "prop-rs"
 version = "0.2.0"
-source = "git+https://github.com/KernelSU2/ksu_props?rev=ddb6ee7294467f7f25bad2118e9e24eee104144b#ddb6ee7294467f7f25bad2118e9e24eee104144b"
+source = "git+https://github.com/KernelSU2/ksu_props?rev=f5c0e7385634e417092aee53611d9447033045de#f5c0e7385634e417092aee53611d9447033045de"
 dependencies = [
  "prost",
 ]
@@ -1377,7 +1377,7 @@ dependencies = [
 [[package]]
 name = "prop-rs-android"
 version = "0.2.0"
-source = "git+https://github.com/KernelSU2/ksu_props?rev=ddb6ee7294467f7f25bad2118e9e24eee104144b#ddb6ee7294467f7f25bad2118e9e24eee104144b"
+source = "git+https://github.com/KernelSU2/ksu_props?rev=f5c0e7385634e417092aee53611d9447033045de#f5c0e7385634e417092aee53611d9447033045de"
 dependencies = [
  "libc",
  "log",
