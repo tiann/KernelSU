@@ -38,7 +38,6 @@
 #include "util.h"
 
 static DEFINE_MUTEX(selinux_hide_mutex);
-static bool ksu_selinux_hide_enabled __read_mostly = false;
 static bool ksu_selinux_hide_running __read_mostly = false;
 static bool ksu_selinux_hide_keep_backup __read_mostly = false;
 
@@ -480,21 +479,24 @@ static void initialize_fake_status()
 
     struct selinux_kernel_status *new_status = page_address(new_page);
     memcpy(new_status, status, sizeof(*status));
-    if (ksu_late_loaded) {
-        // In late_load mode the loader may have reloaded sepolicy before us,
-        // so the captured page is not stock. Serve what a stock boot ends
-        // with instead: creation sentinel below 6.10, one load plus one
-        // setenforce above.
+    /*
+     * The live status page may already include KSU's own policy publications
+     * (apply_kernelsu_rules()/handle_sepolicy() bump policyload), so it does
+     * not describe the stock boot a hidden caller should see. Normalize the
+     * snapshot on every load path, not only late_load, otherwise policyload
+     * advances past the clean policy's access seqno and the two disagree.
+     * Serve what a stock boot ends with instead: the creation sentinel below
+     * 6.10, one load plus one setenforce above.
+     */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-        new_status->sequence = 4;
-        new_status->policyload = 1;
+    new_status->sequence = 4;
+    new_status->policyload = 1;
 #else
-        new_status->sequence = 0;
-        new_status->policyload = 0;
+    new_status->sequence = 0;
+    new_status->policyload = 0;
 #endif
-        if (!new_status->enforcing) {
-            new_status->enforcing = 1;
-        }
+    if (!new_status->enforcing) {
+        new_status->enforcing = 1;
     }
 
     fake_status = new_page;
@@ -509,19 +511,40 @@ typedef int (*sel_open_handle_status_fn)(struct inode *inode, struct file *filp)
 static sel_open_handle_status_fn orig_sel_open_handle_status, *sel_open_handle_status_slot;
 static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
 {
-    if (likely(current_uid().val >= 10000 && ksu_selinux_hide_enabled)) {
-        void *data = fake_status;
-        if (data) {
-            filp->private_data = data;
-            return 0;
-        }
+    if (likely(current_uid().val < 10000 || !ksu_selinux_hide_running)) {
+        return orig_sel_open_handle_status(inode, filp);
     }
 
+    mutex_lock(&selinux_state.status_lock);
+    void *data = fake_status;
+    mutex_unlock(&selinux_state.status_lock);
+    if (data) {
+        filp->private_data = data;
+        return 0;
+    }
+
+    /*
+     * The status page is allocated lazily by the stock handler on the first
+     * open, which can happen after the feature is enabled. Run the original
+     * first so the page exists, build the normalized snapshot, then serve
+     * that snapshot to this opener too. Otherwise the first hidden caller
+     * would observe the live page and could cross-check its policyload
+     * against the access handler.
+     */
     int ret = orig_sel_open_handle_status(inode, filp);
-    if (static_branch_unlikely(&fake_status_initialize_key) && !ret && !fake_status) {
+    if (ret)
+        return ret;
+
+    if (static_branch_unlikely(&fake_status_initialize_key)) {
+        static_key_disable(&fake_status_initialize_key.key);
         initialize_fake_status();
     }
-    return ret;
+
+    mutex_lock(&selinux_state.status_lock);
+    if (fake_status)
+        filp->private_data = fake_status;
+    mutex_unlock(&selinux_state.status_lock);
+    return 0;
 }
 
 static void hook_selinux_status_open();
@@ -602,6 +625,16 @@ static int ksu_selinux_hide_enable()
         goto unhook;
     }
 
+    /*
+     * The status page may not have existed during the boot hooks, so retry the
+     * capture now. Keep the lazy key only while the page is still missing so
+     * the first hidden open can build the snapshot.
+     */
+    static_key_enable(&fake_status_initialize_key.key);
+    initialize_fake_status();
+    if (fake_status)
+        static_key_disable(&fake_status_initialize_key.key);
+
     return 0;
 
 unhook:
@@ -647,7 +680,7 @@ static void ksu_selinux_hide_disable()
 
 static int selinux_hide_feature_get(u64 *value)
 {
-    *value = ksu_selinux_hide_enabled ? 1 : 0;
+    *value = ksu_selinux_hide_running ? 1 : 0;
     return 0;
 }
 
@@ -657,7 +690,6 @@ static int selinux_hide_feature_set(u64 value)
     int ret = 0;
     pr_info("selinux_hide: set to %d\n", enable);
     mutex_lock(&selinux_hide_mutex);
-    ksu_selinux_hide_enabled = enable;
     if (enable) {
         if (!ksu_selinux_hide_running) {
             ret = ksu_selinux_hide_enable();
