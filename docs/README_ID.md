@@ -51,8 +51,8 @@ Untuk informasi mengenai pelaporan kerentanan keamanan di KernelSU, lihat [SECUR
 
 ## Lisensi
 
-- Berkas di bawah direktori `kernel` berlisensi [GPL-2-only](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
-- Seluruh bagian lainnya kecuali direktori `kernel` berlisensi [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
+- Berkas di bawah direktori `kernel` dan `uapi` berlisensi [GPL-2-only](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
+- Seluruh bagian lainnya kecuali direktori `kernel` dan `uapi` berlisensi [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
 
 ## Kredit
 

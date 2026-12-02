@@ -50,8 +50,8 @@ Per informazioni riguardo la segnalazione di vulnerabilità di sicurezza per Ker
 
 ## Licenza
 
-- I file nella cartella `kernel` sono forniti secondo la licenza [GPL-2.0-only](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
-- Tutte le altre parti, ad eccezione della certella `kernel`, seguono la licenza [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
+- I file nella cartella `kernel` e `uapi` sono forniti secondo la licenza [GPL-2.0-only](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html).
+- Tutte le altre parti, ad eccezione della certella `kernel` e `uapi`, seguono la licenza [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
 
 ## Riconoscimenti e attribuzioni
 
