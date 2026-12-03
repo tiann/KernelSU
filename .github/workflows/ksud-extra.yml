@@ -60,8 +60,11 @@ jobs:
     - name: Assemble LKM bootstrap
       run: |
         clang --target=aarch64-linux-gnu -c -nostdlib \
-          -o userspace/ksud/.lkm_image_bootstrap.o \
-          userspace/ksud/src/lkm_image_bootstrap.S
+          -o userspace/lkm-injector/.bootstrap_arm64.o \
+          userspace/lkm-injector/asm/bootstrap_arm64.S
+        clang --target=x86_64-linux-gnu -c -nostdlib \
+          -o userspace/lkm-injector/.bootstrap_x86_64.o \
+          userspace/lkm-injector/asm/bootstrap_x86_64.S
 
     - name: Build ksud
       run: CROSS_NO_WARNINGS=0 cross build --target ${{ inputs.target }} --release --manifest-path ./userspace/ksud/Cargo.toml
