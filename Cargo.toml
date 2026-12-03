@@ -2,10 +2,12 @@
 members = [
     "userspace/ksud",
     "userspace/ksuinit",
+    "userspace/lkm-injector",
 ]
 default-members = [
     "userspace/ksud",
     "userspace/ksuinit",
+    "userspace/lkm-injector",
 ]
 resolver = "3"
 

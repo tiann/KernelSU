@@ -14,6 +14,7 @@
 mod apk_sign;
 mod assets;
 mod boot_patch;
+mod boot_patch_v2;
 #[cfg(target_os = "android")]
 mod cli;
 #[cfg(not(target_os = "android"))]
@@ -32,8 +33,6 @@ mod init_event;
 mod ksucalls;
 #[cfg(target_os = "android")]
 mod late_load;
-mod lkm_image;
-mod lkm_image_btf;
 #[cfg(target_os = "android")]
 mod magica;
 #[cfg(target_os = "android")]

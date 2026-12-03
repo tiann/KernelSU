@@ -6,7 +6,7 @@ use android_logger::Config;
 use log::{LevelFilter, error, info};
 
 use crate::boot_patch::{BootPatchArgs, BootRestoreArgs};
-use crate::lkm_image::BootPatchV2Args;
+use crate::boot_patch_v2::{BootPatchV2Args, BootRestoreV2Args};
 use crate::module::regenerate_preinit;
 use crate::{
     apk_sign, assets, debug, defs, init_event, ksu_uapi, ksucalls, module, module_config, sulog,
@@ -123,6 +123,12 @@ enum Commands {
     ///
     /// Always operates on a boot image; never selects init_boot or vendor_boot.
     BootPatchV2(BootPatchV2Args),
+
+    /// Undo a KernelSU boot-patch-v2 injection
+    ///
+    /// Uses only the restore record inside the patched kernel image; no backup
+    /// file is involved.
+    BootRestoreV2(BootRestoreV2Args),
 
     /// Show boot information
     BootInfo {
@@ -810,7 +816,8 @@ pub fn run() -> Result<()> {
             }
         },
         Commands::BootRestore(boot_restore) => crate::boot_patch::restore(boot_restore),
-        Commands::BootPatchV2(patch) => crate::lkm_image::patch_boot(&patch),
+        Commands::BootPatchV2(patch) => crate::boot_patch_v2::patch_boot(&patch),
+        Commands::BootRestoreV2(restore) => crate::boot_patch_v2::restore_boot(&restore),
         Commands::Resetprop { args } => {
             let mut full_args = vec!["resetprop".to_string()];
             full_args.extend(args);
