@@ -565,6 +565,15 @@ Late-load is triggered by running the `ksud late-load` command. This command:
 1. Detects the current KMI version and loads the corresponding `kernelsu.ko` from embedded assets.
 2. Performs module initialization (SELinux rules, allowlist, features, etc.) that would normally happen during boot.
 
+To load a specific kernel module instead of the embedded module, pass its path with `--module`:
+
+```sh
+ksud late-load --module /data/local/tmp/kernelsu.ko
+```
+
+An explicit module path takes precedence over `--kmi`.
+Relative paths are resolved against the current working directory before the Magica ADB handoff.
+
 Since the system is already fully running, certain boot-time mechanisms are unavailable or unnecessary.
 
 ### Differences from standard boot
