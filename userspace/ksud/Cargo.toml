@@ -26,6 +26,7 @@ android-bootimg = { git = "https://github.com/5ec1cff/android_bootimg", rev = "1
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 env_logger = { version = "0.11", default-features = false }
+lkm-injector = { path = "../lkm-injector", default-features = false, features = ["arch-arm64", "arch-x86_64"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 rustix = { version = "1", features = [
@@ -58,6 +59,7 @@ getopts = "0.2"
 ksuinit = { path = "../ksuinit" }
 adb_client = { git = "https://github.com/KernelSU2/adb_client" }
 prop-rs-android = { git = "https://github.com/KernelSU2/ksu_props", rev = "f5c0e7385634e417092aee53611d9447033045de" }
+lkm-injector = { path = "../lkm-injector", default-features = false, features = ["arch-arm64"] }
 
 [build-dependencies]
 bindgen = "0.73"
