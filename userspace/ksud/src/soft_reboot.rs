@@ -202,6 +202,14 @@ pub fn soft_reboot() -> Result<()> {
     }
     terminate_waitsys(&mut waitsys);
 
+    // The OPLUS display HAL caches a proxy to a lazy HAL that exits with the old framework. Its
+    // next call aborts, and its `onrestart restart surfaceflinger` reboots the framework again.
+    if utils::is_service_running("ommdisplay-hal-1-0")
+        && let Err(e) = utils::restart_service("ommdisplay-hal-1-0")
+    {
+        warn!("restart ommdisplay-hal-1-0 failed: {e}");
+    }
+
     info!("post-fs-data");
     on_post_fs_data()?;
     info!("start");
