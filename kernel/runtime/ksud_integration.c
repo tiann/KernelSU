@@ -9,10 +9,12 @@
 #include <linux/err.h>
 #include <linux/file.h>
 #include <linux/fs.h>
+#include <linux/jiffies.h>
 #include <linux/version.h>
 #include <linux/input-event-codes.h>
 #include <linux/kprobes.h>
 #include <linux/printk.h>
+#include <linux/spinlock.h>
 #include <linux/types.h>
 #include <linux/uaccess.h>
 #include <linux/namei.h>
@@ -478,10 +480,38 @@ static void ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *
 }
 
 static unsigned int volumedown_pressed_count = 0;
+static bool fastbootd_requested;
+
+#define FASTBOOTD_PRESS_COUNT 3
+#define FASTBOOTD_PRESS_WINDOW (5 * HZ)
 
 static bool is_volumedown_enough(unsigned int count)
 {
     return count >= 3;
+}
+
+static void handle_fastbootd_key_press(unsigned int code)
+{
+    static DEFINE_RAW_SPINLOCK(lock);
+    static unsigned int presses;
+    static unsigned long deadline;
+    unsigned long flags;
+
+    raw_spin_lock_irqsave(&lock, flags);
+    if (code == KEY_VOLUMEUP) {
+        unsigned long now = jiffies;
+
+        if (!presses || time_after(now, deadline)) {
+            presses = 0;
+            deadline = now + FASTBOOTD_PRESS_WINDOW;
+        }
+        if (++presses == FASTBOOTD_PRESS_COUNT) {
+            WRITE_ONCE(fastbootd_requested, true);
+        }
+    } else {
+        presses = 0;
+    }
+    raw_spin_unlock_irqrestore(&lock, flags);
 }
 
 int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value)
@@ -497,7 +527,16 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
         }
     }
 
+    if (*type == EV_KEY && *value == 1 && !READ_ONCE(fastbootd_requested)) {
+        handle_fastbootd_key_press(*code);
+    }
+
     return 0;
+}
+
+bool ksu_is_fastbootd_requested(void)
+{
+    return !ksu_boot_completed && READ_ONCE(fastbootd_requested);
 }
 
 bool ksu_is_safe_mode()

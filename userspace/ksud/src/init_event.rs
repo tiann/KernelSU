@@ -8,6 +8,28 @@ use anyhow::{Context, Result};
 use log::{error, info, warn};
 use std::{path::Path, time::Instant};
 
+fn request_fastbootd_reboot() -> Result<()> {
+    // Android init redirects reboot,fastboot to bootloader fastboot without dynamic partitions.
+    anyhow::ensure!(
+        matches!(
+            utils::getprop("ro.boot.dynamic_partitions").as_deref(),
+            Some("1" | "y" | "yes" | "on" | "true")
+        ),
+        "Fastbootd rescue requires dynamic partitions"
+    );
+
+    warn!("fastbootd rescue requested, rebooting through Android init");
+    // SAFETY: Both C string literals are NUL-terminated and valid throughout the call.
+    let ret = unsafe {
+        libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
+    };
+    anyhow::ensure!(
+        ret == 0,
+        "Failed to set sys.powerctl to reboot,fastboot ({ret})"
+    );
+    Ok(())
+}
+
 pub fn on_post_fs_data() -> Result<()> {
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip on_post_fs_data");
@@ -15,6 +37,19 @@ pub fn on_post_fs_data() -> Result<()> {
     }
 
     ksucalls::report_post_fs_data();
+
+    match ksucalls::check_kernel_fastbootd() {
+        Ok(true) => match request_fastbootd_reboot() {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                error!("fastbootd rescue failed, continue normal boot: {error:#}");
+            }
+        },
+        Ok(false) => {}
+        Err(error) => {
+            error!("failed to check fastbootd rescue request, continue normal boot: {error:#}");
+        }
+    }
 
     utils::umask(0);
 
