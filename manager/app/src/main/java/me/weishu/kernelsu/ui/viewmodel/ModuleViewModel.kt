@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -234,24 +236,27 @@ class ModuleViewModel(
         ).thenBy(Collator.getInstance(Locale.getDefault()), Module::id)
     }
 
-    suspend fun loadModuleList(resort: Boolean = true) {
+    private suspend fun loadModuleList(resort: Boolean = true): Boolean {
         val parsedModules = withContext(Dispatchers.IO) {
-            repo.getModules().getOrElse {
-                Log.e(TAG, "fetchModuleList: ", it)
-                emptyList()
-            }
+            repo.getModules()
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            Log.e(TAG, "fetchModuleList: ", it)
+            return false
         }
 
         withContext(Dispatchers.Main) {
             _uiState.update {
                 it.copy(
                     modules = parsedModules,
+                    hasLoaded = true,
                 )
             }
             // Trigger recalculation of moduleList
             updateModuleList(resort)
             isNeedRefresh = false
         }
+        return true
     }
 
     fun fetchModuleList(checkUpdate: Boolean = false, resort: Boolean = true) {
@@ -261,13 +266,14 @@ class ModuleViewModel(
             try {
                 val start = SystemClock.elapsedRealtime()
 
-                loadModuleList(resort)
+                if (!loadModuleList(resort)) return@launch
 
                 if (checkUpdate) syncModuleUpdateInfo(_uiState.value.modules)
 
                 Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}, modules: ${_uiState.value.modules}")
             } finally {
-                _uiState.update { it.copy(isRefreshing = false, hasLoaded = true) }
+                // A cancelled fetch must not clear the replacement fetch's loading state.
+                if (isActive) _uiState.update { it.copy(isRefreshing = false) }
             }
         }
     }
