@@ -3,163 +3,326 @@ package me.weishu.kernelsu.ui.webui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.component.ObserveAsEvents
+import me.weishu.kernelsu.ui.theme.AppSettings
+import me.weishu.kernelsu.webui.config.WebUIInsets
+import me.weishu.kernelsu.webui.session.WebUIEffect
+import me.weishu.kernelsu.webui.session.WebUISession
+import me.weishu.kernelsu.webui.session.WebUISessionState
+import me.weishu.kernelsu.webui.session.WebUIStatusBarTheme
+import me.weishu.kernelsu.webui.util.WebUIFileChooserHelper
+import me.weishu.kernelsu.webui.util.WebUISystemBars
+import me.weishu.kernelsu.webui.util.WebViewVersionUtil
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+
+/** A stable placeholder so the loading state can be observed before a session exists. */
+private val EmptySessionState = MutableStateFlow(WebUISessionState())
 
 @Composable
-fun rememberFileLauncher(webUIState: WebUIState): ActivityResultLauncher<Intent> {
-    return rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uris: Array<Uri>? = if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.let { data ->
-                data.clipData?.let { clipData ->
-                    Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
-                } ?: data.data?.let { arrayOf(it) }
+fun WebUIScreen(
+    activity: ComponentActivity,
+    appSettings: AppSettings,
+    uiMode: UiMode,
+    onFinish: () -> Unit,
+    onStatusBarThemeChanged: (WebUIStatusBarTheme) -> Unit = {},
+) {
+    val useNativeEnvInsets = remember(activity) {
+        WebViewVersionUtil.detect(activity).majorVersion >= WebViewVersionUtil.MIN_INSETS_VERSION
+    }
+    val session = rememberWebUISession(
+        activity = activity,
+        appSettings = appSettings,
+        uiMode = uiMode,
+        initialInsets = if (useNativeEnvInsets) WebUIInsets.NativeEnv else WebUIInsets.Custom.ZERO,
+        onFinish = onFinish,
+    )
+    val state by (session?.state ?: EmptySessionState).collectAsStateWithLifecycle()
+
+    val currentOnStatusBarThemeChanged by rememberUpdatedState(onStatusBarThemeChanged)
+    LaunchedEffect(state.statusBarTheme) {
+        currentOnStatusBarThemeChanged(state.statusBarTheme)
+    }
+
+    val content: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (session != null) {
+                WebUISessionContent(
+                    session = session,
+                    state = state,
+                    activity = activity,
+                    onFinish = onFinish,
+                )
+                if (!useNativeEnvInsets) {
+                    HandleManualInsets(session)
+                }
             }
-        } else null
-        webUIState.onFileChooserResult(uris)
+            // One overlay covers both "session still being created" and "page still loading", so
+            // the mask never flashes off between the two phases.
+            AnimatedVisibility(
+                visible = session == null || state.isLoading,
+                enter = fadeIn(),
+                exit = fadeOut(animationSpec = tween(250)),
+            ) {
+                WebUILoadingMask()
+            }
+            // Composed unconditionally so a dismissed dialog can run its exit animation.
+            WebUIDialog(state.activeDialog)
+        }
+    }
+
+    when (uiMode) {
+        UiMode.Miuix -> top.yukonga.miuix.kmp.basic.Surface(
+            modifier = Modifier.fillMaxSize(),
+            content = { content() },
+        )
+
+        UiMode.Material -> Surface(
+            modifier = Modifier.fillMaxSize(),
+            content = { content() },
+        )
     }
 }
 
 @Composable
-fun WebUIScreen(webUIState: WebUIState) {
+private fun WebUISessionContent(
+    session: WebUISession,
+    state: WebUISessionState,
+    activity: ComponentActivity,
+    onFinish: () -> Unit,
+) {
+    val launchFile = rememberFileLauncher { requestId, uris ->
+        session.submitFileChooserResult(requestId, uris)
+    }
+
+    BackHandler(enabled = state.canGoBack) {
+        session.goBack()
+    }
+
+    ObserveAsEvents(session.effects) { effect ->
+        when (effect) {
+            is WebUIEffect.ShowToast -> Toast.makeText(activity, effect.message, Toast.LENGTH_SHORT).show()
+            is WebUIEffect.SetFullScreen -> WebUISystemBars.setFullScreen(activity.window, effect.enable)
+            is WebUIEffect.RequestFileChooser -> launchFile(effect.requestId, effect.intent)
+            is WebUIEffect.OpenExternalUrl -> openExternalUrl(activity, effect.url)
+            is WebUIEffect.ConfirmExternalLink -> openExternalUrl(activity, effect.url)
+            WebUIEffect.RenderProcessCrashed -> {
+                Toast.makeText(
+                    activity,
+                    activity.getString(R.string.webui_render_process_crashed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                onFinish()
+            }
+
+            WebUIEffect.Exit -> onFinish()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        val webViewModifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (!state.isEdgeToEdge) {
+                    Modifier.safeDrawingPadding()
+                } else {
+                    Modifier
+                }
+            )
+
+        Box(modifier = webViewModifier) {
+            WebViewContainer(session = session)
+        }
+    }
+
+    HandleWebViewLifecycle(session)
+    HandleConfigurationChanges(session)
+}
+
+@Composable
+private fun HandleManualInsets(session: WebUISession) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val drawingInsets = WindowInsets.safeDrawing
-    val deviceInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    val imeInsets = WindowInsets.ime
-    val innerPadding = if (webUIState.isInsetsEnabled) imeInsets.asPaddingValues() else drawingInsets.asPaddingValues()
-    val fileLauncher = rememberFileLauncher(webUIState)
-
-    LaunchedEffect(density, layoutDirection, deviceInsets, webUIState.isInsetsEnabled) {
-        if (!webUIState.isInsetsEnabled) {
-            return@LaunchedEffect
-        }
+    val deviceInsets = WindowInsets.safeDrawing
+    LaunchedEffect(session, density, layoutDirection, deviceInsets) {
         snapshotFlow {
-            Insets(
+            WebUIInsets.Custom(
                 top = (deviceInsets.getTop(density) / density.density).toInt(),
                 bottom = (deviceInsets.getBottom(density) / density.density).toInt(),
                 left = (deviceInsets.getLeft(density, layoutDirection) / density.density).toInt(),
-                right = (deviceInsets.getRight(density, layoutDirection) / density.density).toInt()
+                right = (deviceInsets.getRight(density, layoutDirection) / density.density).toInt(),
             )
-        }.collect { newInsets ->
-            if (webUIState.currentInsets != newInsets) {
-                webUIState.currentInsets = newInsets
-                webUIState.webView?.evaluateJavascript(newInsets.js, null)
-            }
+        }.distinctUntilChanged().collect { newInsets ->
+            session.updateInsets(newInsets)
         }
     }
-
-    BackHandler(enabled = webUIState.webCanGoBack) {
-        webUIState.webView?.goBack()
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-    ) {
-        webUIState.webView?.let { webView ->
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { _ ->
-                    webView.apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        if (!webUIState.isUrlLoaded) {
-                            val homePage = "https://mui.kernelsu.org/index.html"
-                            if (width > 0 && height > 0) {
-                                loadUrl(homePage)
-                                webUIState.isUrlLoaded = true
-                            } else {
-                                val listener = object : View.OnLayoutChangeListener {
-                                    override fun onLayoutChange(
-                                        v: View, left: Int, top: Int, right: Int, bottom: Int,
-                                        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
-                                    ) {
-                                        if (v.width > 0 && v.height > 0) {
-                                            (v as WebView).loadUrl(homePage)
-                                            webUIState.isUrlLoaded = true
-                                            v.removeOnLayoutChangeListener(this)
-                                        }
-                                    }
-                                }
-                                addOnLayoutChangeListener(listener)
-                            }
-                        }
-                    }
-                },
-                update = { view ->
-                    view.requestLayout()
-                }
-            )
-        }
-    }
-
-    when (LocalUiMode.current) {
-        UiMode.Miuix -> HandleWebUIEventMiuix(webUIState, fileLauncher)
-        UiMode.Material -> HandleWebUIEventMaterial(webUIState, fileLauncher)
-    }
-
-    HandleWebViewLifecycle(webUIState)
-    HandleConfigurationChanges(webUIState)
 }
 
 @Composable
-private fun HandleWebViewLifecycle(webUIState: WebUIState) {
+private fun WebViewContainer(
+    session: WebUISession,
+) {
+    val webView = session.webView
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { _ ->
+            // Reparent safely: the WebView may still be attached to a stale parent while the
+            // composition is rebuilt, and adding it again without detaching throws.
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        },
+        update = {},
+    )
+    LaunchedEffect(session) {
+        session.loadHomePage(waitForLayout = true)
+    }
+}
+
+@Composable
+private fun WebUILoadingMask(modifier: Modifier = Modifier) {
+    when (LocalUiMode.current) {
+        UiMode.Miuix -> top.yukonga.miuix.kmp.basic.Surface(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                InfiniteProgressIndicator()
+            }
+        }
+
+        UiMode.Material -> Surface(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                LoadingIndicator()
+            }
+        }
+    }
+}
+
+/**
+ * Hoisted on purpose: `rememberLauncherForActivityResult` keys its registration effect on the
+ * contract instance, and [ActivityResultContracts.StartActivityForResult] has no equals, so a new
+ * instance per composition would unregister and re-register the launcher - unregistering drops a
+ * result the registry is still holding.
+ */
+private val START_ACTIVITY_FOR_RESULT = ActivityResultContracts.StartActivityForResult()
+
+@Composable
+private fun rememberFileLauncher(onResult: (Long, Array<Uri>?) -> Unit): (Long, Intent) -> Unit {
+    var pendingRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val currentOnResult by rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(
+        contract = START_ACTIVITY_FOR_RESULT
+    ) { result ->
+        val requestId = pendingRequestId
+        if (requestId != null) {
+            currentOnResult(requestId, WebUIFileChooserHelper.extractUris(result.resultCode, result.data))
+            pendingRequestId = null
+        }
+    }
+
+    return remember(launcher) {
+        { requestId, intent ->
+            if (pendingRequestId != null) {
+                // The registry answers every launch of a key through one callback and carries no
+                // launch identity, so a second chooser on screen would have its result delivered
+                // as if it belonged to this request. Answer the page with "cancelled" instead.
+                currentOnResult(requestId, null)
+            } else {
+                pendingRequestId = requestId
+                try {
+                    launcher.launch(intent)
+                } catch (_: Exception) {
+                    currentOnResult(requestId, null)
+                    pendingRequestId = null
+                }
+            }
+        }
+    }
+}
+
+private fun openExternalUrl(activity: Activity, url: String) {
+    try {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: Exception) {
+        Toast.makeText(
+            activity,
+            activity.getString(R.string.webui_failed_to_open_link, url),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+}
+
+@Composable
+private fun HandleWebViewLifecycle(session: WebUISession) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner, webUIState) {
+    DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> webUIState.webView?.onResume()
-                Lifecycle.Event.ON_PAUSE -> webUIState.webView?.onPause()
+                Lifecycle.Event.ON_RESUME -> session.onResume()
+                Lifecycle.Event.ON_PAUSE -> session.onPause()
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
 
 @Composable
-private fun HandleConfigurationChanges(webUIState: WebUIState) {
+private fun HandleConfigurationChanges(session: WebUISession) {
     val configuration = LocalConfiguration.current
-    LaunchedEffect(configuration.fontScale, webUIState.webView) {
-        webUIState.webView?.settings?.textZoom = (configuration.fontScale * 100).toInt()
+    LaunchedEffect(configuration.fontScale, session) {
+        session.setTextZoom((configuration.fontScale * 100).toInt())
     }
 }
