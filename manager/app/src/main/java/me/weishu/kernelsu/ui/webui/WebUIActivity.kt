@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui.webui
 
+import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
@@ -20,6 +22,7 @@ import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
 import me.weishu.kernelsu.ui.theme.KernelSUTheme
 import me.weishu.kernelsu.ui.theme.ThemeController
+import me.weishu.kernelsu.webui.launch.WebUILauncher
 import me.weishu.kernelsu.webui.session.WebUIStatusBarTheme
 
 private val THEME_PREF_KEYS = setOf(
@@ -115,3 +118,6 @@ class WebUIActivity : ComponentActivity() {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
 }
+
+fun createWebuiIntent(context: Context, moduleId: String): Intent =
+    WebUILauncher.createDocumentIntent(context, WebUIActivity::class.java, moduleId)
