@@ -4,13 +4,16 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.webui.util.WebUIColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * @author rifsxd
@@ -18,10 +21,16 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object MonetColorsProvider {
 
-    private val colorsCss: AtomicReference<String?> = AtomicReference(null)
+    private val _colorsCssFlow = MutableStateFlow("")
 
-    fun getColorsCss(): String {
-        return colorsCss.get() ?: ""
+    /**
+     * The current theme as a `:root { ... }` CSS block, so the WebUI can restyle live when the
+     * theme changes without reloading the page.
+     */
+    val colorsCssFlow: StateFlow<String> = _colorsCssFlow.asStateFlow()
+
+    private fun setColorsCss(css: String) {
+        _colorsCssFlow.value = css
     }
 
     @Composable
@@ -36,7 +45,7 @@ object MonetColorsProvider {
     private fun UpdateCssMiuix() {
         val colorScheme = MiuixTheme.colorScheme
 
-        LaunchedEffect(colorScheme) {
+        DisposableEffect(colorScheme) {
             val monetColors = mapOf(
                 "primary" to colorScheme.primary.toCssValue(),
                 "onPrimary" to colorScheme.onPrimary.toCssValue(),
@@ -85,13 +94,14 @@ object MonetColorsProvider {
                 "filledCardDisabledContainerColor" to colorScheme.surfaceVariant.toCssValue()
             )
 
-            colorsCss.set(monetColors.toCssVars())
+            setColorsCss(WebUIColors.toCssVars(monetColors))
+            onDispose {}
         }
     }
 
     @Composable
     private fun UpdateCssMaterial(colorScheme: ColorScheme) {
-        LaunchedEffect(colorScheme) {
+        DisposableEffect(colorScheme) {
             val monetColors = mapOf(
                 "primary" to colorScheme.primary.toCssValue(),
                 "onPrimary" to colorScheme.onPrimary.toCssValue(),
@@ -140,17 +150,8 @@ object MonetColorsProvider {
                 "filledCardDisabledContainerColor" to colorScheme.surfaceVariant.toCssValue()
             )
 
-            colorsCss.set(monetColors.toCssVars())
-        }
-    }
-
-    private fun Map<String, String>.toCssVars(): String {
-        return buildString {
-            append(":root {\n")
-            for ((k, v) in this@toCssVars) {
-                append("  --$k: $v;\n")
-            }
-            append("}\n")
+            setColorsCss(WebUIColors.toCssVars(monetColors))
+            onDispose {}
         }
     }
 

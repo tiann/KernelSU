@@ -115,6 +115,21 @@ import { enableEdgeToEdge } from 'kernelsu';
 enableEdgeToEdge(true);
 ```
 
+### setStatusBarTheme
+
+Ask the host to switch the status bar icon style. Use it when the page's own background does not
+change with the host theme.
+
+- `'light'`: for a light page background; the host draws dark status bar icons.
+- `'dark'`: for a dark page background; the host draws light status bar icons.
+- `'auto'` (default): follow the host application's current light/dark theme.
+
+```javascript
+import { setStatusBarTheme } from 'kernelsu';
+// The page uses a dark background, so ask for light status bar icons.
+setStatusBarTheme('dark');
+```
+
 ### toast
 
 Show a toast message.

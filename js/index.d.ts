@@ -37,6 +37,10 @@ declare function fullScreen(isFullScreen: boolean);
 
 declare function enableEdgeToEdge(enable: boolean);
 
+type StatusBarTheme = 'light' | 'dark' | 'auto';
+
+declare function setStatusBarTheme(theme?: StatusBarTheme): void;
+
 declare function toast(message: string);
 
 declare function moduleInfo(): string;
@@ -179,11 +183,14 @@ interface KsuIO {
 
 declare const io: KsuIO;
 
+export type { StatusBarTheme };
+
 export {
     exec,
     spawn,
     fullScreen,
     enableEdgeToEdge,
+    setStatusBarTheme,
     toast,
     moduleInfo,
     listPackages,
