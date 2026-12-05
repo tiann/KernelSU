@@ -562,7 +562,7 @@ In addition to the standard boot flow described above, KernelSU supports a **lat
 
 Late-load is triggered by running the `ksud late-load` command. This command:
 
-1. Detects the current KMI version and loads the corresponding `kernelsu.ko` from embedded assets.
+1. Loads the kernel module specified by `--module`. If `--module` is omitted, loads the embedded `kernelsu.ko` for the KMI specified by `--kmi` or, if `--kmi` is also omitted, the detected KMI.
 2. Performs module initialization (SELinux rules, allowlist, features, etc.) that would normally happen during boot.
 
 To load a specific kernel module instead of the embedded module, pass its path with `--module`:

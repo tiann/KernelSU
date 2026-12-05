@@ -560,7 +560,7 @@ start user apps (autostart)
 
 通过运行 `ksud late-load` 命令触发。该命令会：
 
-1. 检测当前 KMI 版本，从内嵌资源中加载对应的 `kernelsu.ko`。
+1. 加载 `--module` 指定的内核模块。省略 `--module` 时，按 `--kmi` 指定的 KMI 加载内置的 `kernelsu.ko`。如果也省略 `--kmi`，则自动检测当前 KMI。
 2. 执行模块初始化（SELinux 规则、白名单、feature 等），这些工作在标准启动中发生在 boot 阶段。
 
 如果需要加载指定的内核模块而不是内嵌模块，可以通过 `--module` 传入路径：
