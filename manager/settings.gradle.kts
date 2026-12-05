@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "KernelSU"
-include(":app")
+include(":app", ":webui")

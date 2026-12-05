@@ -115,6 +115,12 @@ export function enableEdgeToEdge(enable) {
   ksu.enableEdgeToEdge(enable);
 }
 
+export function setStatusBarTheme(theme = "auto") {
+  if (typeof ksu !== "undefined" && typeof ksu.setStatusBarTheme === "function") {
+    ksu.setStatusBarTheme(theme);
+  }
+}
+
 export function toast(message) {
   ksu.toast(message);
 }
