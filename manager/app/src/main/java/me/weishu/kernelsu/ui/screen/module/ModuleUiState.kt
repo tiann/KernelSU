@@ -47,6 +47,7 @@ sealed interface ModuleEffect {
 @Immutable
 data class ModuleUiState(
     val isRefreshing: Boolean = false,
+    // True after a successful read, including a valid empty module list.
     val hasLoaded: Boolean = false,
     val modules: List<Module> = emptyList(),
     val moduleList: List<Module> = emptyList(),
