@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use log::{info, warn};
 use rustix::cstr;
-use std::{process::Command, time::Instant};
+use std::{borrow::Cow, path::Path, process::Command, time::Instant};
 
 use crate::module::{ScriptWait, handle_updated_modules, prune_modules};
 use crate::{assets, defs, init_event, metamodule, restorecon, utils};
@@ -35,7 +35,29 @@ fn dump_process_info(label: &str) {
     );
 }
 
-pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Result<()> {
+fn read_module_data(module: Option<&Path>, kmi: Option<String>) -> Result<Cow<'static, [u8]>> {
+    if let Some(path) = module {
+        return std::fs::read(path)
+            .with_context(|| format!("Failed to read kernel module {}", path.display()))
+            .map(Cow::Owned);
+    }
+
+    let kmi = kmi.map_or_else(
+        || crate::boot_patch::get_current_kmi().context("Failed to detect current KMI version"),
+        Ok,
+    )?;
+    info!("Detected KMI: {kmi}");
+
+    let ko_name = format!("{kmi}_kernelsu.ko");
+    assets::get_asset_data(&ko_name).with_context(|| format!("Failed to get {ko_name} from assets"))
+}
+
+pub fn run(
+    package_name: &str,
+    kmi: Option<String>,
+    allow_shell: bool,
+    module: Option<&Path>,
+) -> Result<()> {
     utils::daemonize(false)?;
     info!("late-load command triggered!");
     dump_process_info("late-load start");
@@ -44,28 +66,22 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     if ksuinit::has_kernelsu() {
         info!("KernelSU already loaded, skip loading ko");
     } else {
-        // 2. Detect current KMI version
-        let kmi = kmi.map_or_else(
-            || crate::boot_patch::get_current_kmi().context("Failed to detect current KMI version"),
-            Ok,
-        )?;
-        info!("Detected KMI: {kmi}");
+        let ko_data = read_module_data(module, kmi)?;
 
-        // 3. Get kernelsu.ko from embedded assets
-        let ko_name = format!("{kmi}_kernelsu.ko");
-        let ko_data = assets::get_asset_data(&ko_name)
-            .with_context(|| format!("Failed to get {ko_name} from assets"))?;
-
-        // 4. Load kernelsu.ko from memory with manual relocation
-        info!("Loading kernelsu.ko for KMI {kmi}...");
+        // 2. Load kernelsu.ko from memory with manual relocation
+        if let Some(path) = module {
+            info!("Loading kernel module from {}...", path.display());
+        } else {
+            info!("Loading embedded kernelsu.ko...");
+        }
         // bundled flag is meaningless in jailbreak mode since we can't flash boot to update it.
         let params = if allow_shell {
             cstr!("allow_shell=1")
         } else {
             cstr!("")
         };
-        ksuinit::load_module(&ko_data, params).context("Failed to load kernelsu.ko")?;
-        info!("kernelsu.ko loaded successfully!");
+        ksuinit::load_module(&ko_data, params).context("Failed to load kernel module")?;
+        info!("Kernel module loaded successfully!");
         dump_process_info("after load_module");
     }
 
@@ -151,4 +167,30 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
         .status();
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_module_data;
+    use std::io::Write;
+
+    #[test]
+    fn explicit_module_is_read_without_kmi_detection() {
+        let mut module = tempfile::NamedTempFile::new().unwrap();
+        module.write_all(b"custom kernelsu module").unwrap();
+
+        let data =
+            read_module_data(Some(module.path()), Some("unsupported-kmi".to_string())).unwrap();
+
+        assert_eq!(&*data, b"custom kernelsu module");
+    }
+
+    #[test]
+    fn missing_explicit_module_reports_its_path() {
+        let path = std::path::Path::new("/definitely/missing/kernelsu.ko");
+
+        let error = read_module_data(Some(path), None).unwrap_err();
+
+        assert!(error.to_string().contains(path.to_string_lossy().as_ref()));
+    }
 }
