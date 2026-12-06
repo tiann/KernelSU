@@ -248,12 +248,11 @@ pub fn check_kernel_safemode() -> bool {
     cmd.in_safe_mode != 0
 }
 
-/// Checks whether the kernel requested a fastbootd rescue reboot.
+/// Checks whether the kernel requested a fastbootd rescue reboot
 ///
 /// # Errors
 ///
-/// Returns an error when the KernelSU ioctl fails for reasons other than an
-/// older kernel not supporting this additive command.
+/// Returns an error if the ioctl fails, except when the kernel does not support it
 pub fn check_kernel_fastbootd() -> Result<bool> {
     let mut cmd = ksu_uapi::ksu_check_fastbootd_cmd { requested: 0 };
     match ksuctl(ksu_uapi::KSU_IOCTL_CHECK_FASTBOOTD, &raw mut cmd) {

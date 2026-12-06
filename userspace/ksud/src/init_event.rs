@@ -9,7 +9,7 @@ use log::{error, info, warn};
 use std::{path::Path, time::Instant};
 
 fn request_fastbootd_reboot() -> Result<()> {
-    // Android init redirects reboot,fastboot to bootloader fastboot without dynamic partitions.
+    // Android init uses bootloader fastboot when dynamic partitions are disabled
     anyhow::ensure!(
         matches!(
             utils::getprop("ro.boot.dynamic_partitions").as_deref(),
@@ -19,7 +19,7 @@ fn request_fastbootd_reboot() -> Result<()> {
     );
 
     warn!("fastbootd rescue requested, rebooting through Android init");
-    // SAFETY: Both C string literals are NUL-terminated and valid throughout the call.
+    // SAFETY: Both C strings are NUL-terminated and valid for this call
     let ret = unsafe {
         libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
     };
