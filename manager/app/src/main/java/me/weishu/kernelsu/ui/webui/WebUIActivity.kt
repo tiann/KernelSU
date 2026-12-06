@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.ui.webui
 
+import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.os.Bundle
@@ -12,6 +14,7 @@ import androidx.compose.runtime.setValue
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.UiMode
 import me.weishu.kernelsu.ui.theme.ThemeController
+import me.weishu.kernelsu.webui.launch.WebUILauncher
 
 private val THEME_PREF_KEYS = setOf(
     "color_mode", "miuix_monet", "key_color", "color_style", "color_spec", "ui_mode",
@@ -74,3 +77,6 @@ class WebUIActivity : ComponentActivity() {
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
 }
+
+fun createWebUIIntent(context: Context, moduleId: String): Intent =
+    WebUILauncher.createDocumentIntent(context, WebUIActivity::class.java, moduleId)
