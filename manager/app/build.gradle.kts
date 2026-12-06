@@ -189,6 +189,8 @@ base {
 }
 
 dependencies {
+    implementation(projects.webui)
+
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
 
