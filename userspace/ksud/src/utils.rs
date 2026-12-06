@@ -187,6 +187,133 @@ pub fn switch_mnt_ns(pid: i32) -> Result<()> {
     Ok(())
 }
 
+fn parse_proc_environ_var(data: &[u8], target_key: &str) -> Option<String> {
+    for entry in data.split(|&b| b == 0) {
+        let std::result::Result::Ok(entry) = std::str::from_utf8(entry) else {
+            continue;
+        };
+        let Some((key, value)) = entry.split_once('=') else {
+            continue;
+        };
+        if key == target_key && !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn parse_init_exports(content: &str) -> Vec<(String, String)> {
+    let mut vars = Vec::new();
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix("export")
+            .filter(|r| r.starts_with(|c: char| c.is_ascii_whitespace()))
+        else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(split_idx) = rest.find(|c: char| c.is_ascii_whitespace()) else {
+            continue;
+        };
+        let key = &rest[..split_idx];
+        let mut value = rest[split_idx..].trim();
+        if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+            value = &value[1..value.len() - 1];
+        }
+        if key.is_empty()
+            || value.is_empty()
+            || key.contains('=')
+            || key.contains('\0')
+            || value.contains('\0')
+            || value.contains("${")
+        {
+            continue;
+        }
+        vars.push((key.to_string(), value.to_string()));
+    }
+    vars
+}
+
+fn collect_init_env_from(
+    proc_init_environ: &Path,
+    init_environ_rcs: &[&Path],
+    classpath_exports: &Path,
+) -> Vec<(String, String)> {
+    let mut vars = std::collections::BTreeMap::new();
+
+    match std::fs::read(proc_init_environ) {
+        std::result::Result::Ok(data) => {
+            if let Some(path) = parse_proc_environ_var(&data, "PATH") {
+                vars.insert("PATH".to_string(), path);
+            }
+        }
+        Err(e) if e.kind() == NotFound => {}
+        Err(e) => log::warn!("failed to read {}: {e}", proc_init_environ.display()),
+    }
+
+    for rc_path in init_environ_rcs {
+        match std::fs::read_to_string(rc_path) {
+            std::result::Result::Ok(content) => {
+                for (key, value) in parse_init_exports(&content) {
+                    vars.insert(key, value);
+                }
+                break;
+            }
+            Err(e) if e.kind() == NotFound => {}
+            Err(e) => {
+                log::warn!("failed to read {}: {e}", rc_path.display());
+                break;
+            }
+        }
+    }
+
+    match std::fs::read_to_string(classpath_exports) {
+        std::result::Result::Ok(content) => {
+            for (key, value) in parse_init_exports(&content) {
+                vars.insert(key, value);
+            }
+        }
+        Err(e) if e.kind() == NotFound => {}
+        Err(e) => log::warn!("failed to read {}: {e}", classpath_exports.display()),
+    }
+
+    vars.into_iter().collect()
+}
+
+/// Collect Android's global init environment variables from `/proc/1/environ` (`PATH`),
+/// `/init.environ.rc`, and `/data/system/environ/classpath`.
+#[must_use]
+pub fn collect_init_env() -> Vec<(String, String)> {
+    collect_init_env_from(
+        Path::new("/proc/1/environ"),
+        &[
+            Path::new("/init.environ.rc"),
+            Path::new("/system/etc/init/hw/init.environ.rc"),
+        ],
+        Path::new("/data/system/environ/classpath"),
+    )
+}
+
+/// Restore Android's global init environment variables into the current process.
+///
+/// Must only be called while the process is single-threaded (e.g., right after `daemonize()`).
+pub fn restore_init_env() {
+    let vars = collect_init_env();
+    for (key, value) in &vars {
+        // SAFETY: callers invoke this in a single-threaded daemonized process before spawning children.
+        unsafe {
+            std::env::set_var(key, value);
+        }
+    }
+    if !vars.is_empty() {
+        log::info!("restored {} init environment variable(s)", vars.len());
+    }
+}
+
 fn switch_cgroup(grp: &str, pid: u32) {
     let path = Path::new(grp).join("cgroup.procs");
     if !path.exists() {
@@ -399,5 +526,141 @@ pub fn detach_process_group(use_init_pgrp: bool) {
     }
     if let Err(e2) = setpgid(None, None) {
         log::error!("failed to set process group: {e2:?}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn parse_proc_environ_extracts_path_only() {
+        let raw = b"INIT_AVB_VERSION=1.4\0PATH=/product/bin:/apex/com.android.art/bin:/system/bin\0SELINUX_STARTED_AT=123\0";
+        assert_eq!(
+            parse_proc_environ_var(raw, "PATH").as_deref(),
+            Some("/product/bin:/apex/com.android.art/bin:/system/bin")
+        );
+        assert_eq!(parse_proc_environ_var(raw, "BOOTCLASSPATH"), None);
+    }
+
+    #[test]
+    fn parse_proc_environ_skips_empty_and_invalid_utf8() {
+        let raw = b"\xff\xfe=bad\0PATH=\0";
+        assert_eq!(parse_proc_environ_var(raw, "PATH"), None);
+    }
+
+    #[test]
+    fn parse_init_exports_handles_rc_and_classpath_syntax() {
+        let rc = "\
+# set up the global environment
+on early-init
+    export ANDROID_BOOTLOGO 1
+    export ANDROID_ROOT /system
+    export ANDROID_ART_ROOT /apex/com.android.art
+    export QUOTED_VAL \"/data/some path\"
+    export EMPTY_QUOTED \"\"
+    export WITH_PROP ${ro.build.id}
+    exported_not_keyword foo bar
+    export MISSING_VALUE
+    export BAD=KEY /value
+";
+        let parsed = parse_init_exports(rc);
+        assert_eq!(
+            parsed,
+            vec![
+                ("ANDROID_BOOTLOGO".to_string(), "1".to_string()),
+                ("ANDROID_ROOT".to_string(), "/system".to_string()),
+                (
+                    "ANDROID_ART_ROOT".to_string(),
+                    "/apex/com.android.art".to_string()
+                ),
+                ("QUOTED_VAL".to_string(), "/data/some path".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn collect_init_env_merges_sources_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_env = dir.path().join("environ");
+        let init_rc = dir.path().join("init.environ.rc");
+        let fallback_rc = dir.path().join("fallback.rc");
+        let classpath = dir.path().join("classpath");
+
+        std::fs::write(
+            &proc_env,
+            b"INIT_AVB_VERSION=1.4\0PATH=/apex/com.android.art/bin:/system/bin\0",
+        )
+        .unwrap();
+        std::fs::write(
+            &init_rc,
+            "on early-init\n    export ANDROID_ROOT /system\n    export BOOTCLASSPATH /old.jar\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &classpath,
+            "export BOOTCLASSPATH /apex/core-oj.jar:/system/framework/framework.jar\n\
+             export DEX2OATBOOTCLASSPATH /apex/core-oj.jar\n",
+        )
+        .unwrap();
+
+        let collected: BTreeMap<_, _> = collect_init_env_from(
+            &proc_env,
+            &[init_rc.as_path(), fallback_rc.as_path()],
+            &classpath,
+        )
+        .into_iter()
+        .collect();
+
+        assert_eq!(
+            collected.get("PATH").map(String::as_str),
+            Some("/apex/com.android.art/bin:/system/bin")
+        );
+        assert_eq!(
+            collected.get("ANDROID_ROOT").map(String::as_str),
+            Some("/system")
+        );
+        assert_eq!(
+            collected.get("BOOTCLASSPATH").map(String::as_str),
+            Some("/apex/core-oj.jar:/system/framework/framework.jar")
+        );
+        assert_eq!(
+            collected.get("DEX2OATBOOTCLASSPATH").map(String::as_str),
+            Some("/apex/core-oj.jar")
+        );
+        assert!(!collected.contains_key("INIT_AVB_VERSION"));
+    }
+
+    #[test]
+    fn collect_init_env_tolerates_missing_classpath_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_env = dir.path().join("missing_environ");
+        let missing_rc = dir.path().join("missing.rc");
+        let fallback_rc = dir.path().join("init.environ.rc");
+        let missing_classpath = dir.path().join("missing_classpath");
+
+        std::fs::write(
+            &fallback_rc,
+            "export ANDROID_DATA /data\nexport BOOTCLASSPATH /system/framework/core.jar\n",
+        )
+        .unwrap();
+
+        let collected: BTreeMap<_, _> = collect_init_env_from(
+            &proc_env,
+            &[missing_rc.as_path(), fallback_rc.as_path()],
+            &missing_classpath,
+        )
+        .into_iter()
+        .collect();
+
+        assert_eq!(
+            collected.get("ANDROID_DATA").map(String::as_str),
+            Some("/data")
+        );
+        assert_eq!(
+            collected.get("BOOTCLASSPATH").map(String::as_str),
+            Some("/system/framework/core.jar")
+        );
     }
 }

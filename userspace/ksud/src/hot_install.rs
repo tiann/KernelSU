@@ -10,7 +10,7 @@ use crate::{
     assets, defs,
     module::{ScriptWait, exec_script_with},
     sepolicy,
-    utils::{ensure_dir_exists, is_safe_mode, switch_mnt_ns},
+    utils::{collect_init_env, ensure_dir_exists, is_safe_mode, switch_mnt_ns},
 };
 
 use anyhow::{Context, Result, bail};
@@ -165,6 +165,20 @@ pub fn apply(module_id: &str, is_metamodule: bool, request: &Request) -> bool {
             live_dir.join(script),
             ScriptWait::Until(deadline),
             |command| {
+                // If hot install was invoked from a stripped shell (e.g. without BOOTCLASSPATH),
+                // populate Android's init runtime environment for the script and its daemons.
+                if std::env::var_os("BOOTCLASSPATH").is_none() {
+                    for (key, value) in collect_init_env() {
+                        if key == "PATH" {
+                            command.env(
+                                "PATH",
+                                format!("{value}:{}", defs::BINARY_DIR.trim_end_matches('/')),
+                            );
+                        } else {
+                            command.env(key, value);
+                        }
+                    }
+                }
                 // Output goes to the installer's pipe, which the manager closes once the install
                 // ends; ignore SIGPIPE so background processes started here keep running
                 command.stdin(Stdio::null());
