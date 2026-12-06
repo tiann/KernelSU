@@ -10,7 +10,9 @@ use crate::{
     assets, defs,
     module::{ScriptWait, exec_script_with},
     sepolicy,
-    utils::{collect_init_env, ensure_dir_exists, is_safe_mode, switch_mnt_ns},
+    utils::{
+        collect_init_env, ensure_dir_exists, inherited_linker_env, is_safe_mode, switch_mnt_ns,
+    },
 };
 
 use anyhow::{Context, Result, bail};
@@ -166,8 +168,11 @@ pub fn apply(module_id: &str, is_metamodule: bool, request: &Request) -> bool {
             ScriptWait::Until(deadline),
             |command| {
                 // If hot install was invoked from a stripped shell (e.g. without BOOTCLASSPATH),
-                // populate Android's init runtime environment for the script and its daemons.
+                // give the script and its daemons init's runtime environment instead.
                 if std::env::var_os("BOOTCLASSPATH").is_none() {
+                    for key in inherited_linker_env() {
+                        command.env_remove(key);
+                    }
                     for (key, value) in collect_init_env() {
                         if key == "PATH" {
                             command.env(

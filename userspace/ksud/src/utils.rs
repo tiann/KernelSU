@@ -238,10 +238,11 @@ fn parse_init_exports(content: &str) -> Vec<(String, String)> {
     vars
 }
 
+/// Merge `PATH` from `proc_init_environ` with the `export` lines of `export_files`, later files
+/// overriding earlier ones. Missing files are skipped.
 fn collect_init_env_from(
     proc_init_environ: &Path,
-    init_environ_rcs: &[&Path],
-    classpath_exports: &Path,
+    export_files: &[&Path],
 ) -> Vec<(String, String)> {
     let mut vars = std::collections::BTreeMap::new();
 
@@ -255,59 +256,69 @@ fn collect_init_env_from(
         Err(e) => log::warn!("failed to read {}: {e}", proc_init_environ.display()),
     }
 
-    for rc_path in init_environ_rcs {
-        match std::fs::read_to_string(rc_path) {
+    for file in export_files {
+        match std::fs::read_to_string(file) {
             std::result::Result::Ok(content) => {
                 for (key, value) in parse_init_exports(&content) {
                     vars.insert(key, value);
                 }
-                break;
             }
             Err(e) if e.kind() == NotFound => {}
-            Err(e) => {
-                log::warn!("failed to read {}: {e}", rc_path.display());
-                break;
-            }
+            Err(e) => log::warn!("failed to read {}: {e}", file.display()),
         }
-    }
-
-    match std::fs::read_to_string(classpath_exports) {
-        std::result::Result::Ok(content) => {
-            for (key, value) in parse_init_exports(&content) {
-                vars.insert(key, value);
-            }
-        }
-        Err(e) if e.kind() == NotFound => {}
-        Err(e) => log::warn!("failed to read {}: {e}", classpath_exports.display()),
     }
 
     vars.into_iter().collect()
 }
 
 /// Collect Android's global init environment variables from `/proc/1/environ` (`PATH`),
-/// `/init.environ.rc`, and `/data/system/environ/classpath`.
+/// `/init.environ.rc` (imported by `init.rc`), and `/data/system/environ/classpath` (written by
+/// `derive_classpath` on Android 12+, loaded by `init.rc` with `load_exports`).
 #[must_use]
 pub fn collect_init_env() -> Vec<(String, String)> {
     collect_init_env_from(
         Path::new("/proc/1/environ"),
         &[
             Path::new("/init.environ.rc"),
-            Path::new("/system/etc/init/hw/init.environ.rc"),
+            Path::new("/data/system/environ/classpath"),
         ],
-        Path::new("/data/system/environ/classpath"),
     )
 }
 
-/// Restore Android's global init environment variables into the current process.
+/// Whether `key` is read by the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, ...). `init`
+/// never sets these, so a caller's values must not reach module scripts and their daemons.
+fn is_linker_env(key: &std::ffi::OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    key.as_bytes().starts_with(b"LD_")
+}
+
+/// Names of the dynamic linker variables in the current process environment.
+#[must_use]
+pub fn inherited_linker_env() -> Vec<std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| is_linker_env(key))
+        .collect()
+}
+
+/// Restore Android's global init environment variables into the current process, and drop the
+/// caller's dynamic linker variables.
 ///
 /// Must only be called while the process is single-threaded (e.g., right after `daemonize()`).
 pub fn restore_init_env() {
+    let removed = inherited_linker_env();
     let vars = collect_init_env();
-    for (key, value) in &vars {
-        // SAFETY: callers invoke this in a single-threaded daemonized process before spawning children.
-        unsafe {
+    // SAFETY: callers invoke this in a single-threaded daemonized process before spawning children.
+    unsafe {
+        for key in &removed {
+            std::env::remove_var(key);
+        }
+        for (key, value) in &vars {
             std::env::set_var(key, value);
         }
+    }
+    if !removed.is_empty() {
+        log::info!("removed inherited linker variables: {removed:?}");
     }
     if !vars.is_empty() {
         log::info!("restored {} init environment variable(s)", vars.len());
@@ -585,7 +596,6 @@ on early-init
         let dir = tempfile::tempdir().unwrap();
         let proc_env = dir.path().join("environ");
         let init_rc = dir.path().join("init.environ.rc");
-        let fallback_rc = dir.path().join("fallback.rc");
         let classpath = dir.path().join("classpath");
 
         std::fs::write(
@@ -605,13 +615,10 @@ on early-init
         )
         .unwrap();
 
-        let collected: BTreeMap<_, _> = collect_init_env_from(
-            &proc_env,
-            &[init_rc.as_path(), fallback_rc.as_path()],
-            &classpath,
-        )
-        .into_iter()
-        .collect();
+        let collected: BTreeMap<_, _> =
+            collect_init_env_from(&proc_env, &[init_rc.as_path(), classpath.as_path()])
+                .into_iter()
+                .collect();
 
         assert_eq!(
             collected.get("PATH").map(String::as_str),
@@ -633,26 +640,23 @@ on early-init
     }
 
     #[test]
-    fn collect_init_env_tolerates_missing_classpath_file() {
+    fn collect_init_env_tolerates_missing_files() {
         let dir = tempfile::tempdir().unwrap();
         let proc_env = dir.path().join("missing_environ");
-        let missing_rc = dir.path().join("missing.rc");
-        let fallback_rc = dir.path().join("init.environ.rc");
+        let init_rc = dir.path().join("init.environ.rc");
         let missing_classpath = dir.path().join("missing_classpath");
 
+        // Before Android 12 init.environ.rc exported BOOTCLASSPATH and there is no classpath file
         std::fs::write(
-            &fallback_rc,
+            &init_rc,
             "export ANDROID_DATA /data\nexport BOOTCLASSPATH /system/framework/core.jar\n",
         )
         .unwrap();
 
-        let collected: BTreeMap<_, _> = collect_init_env_from(
-            &proc_env,
-            &[missing_rc.as_path(), fallback_rc.as_path()],
-            &missing_classpath,
-        )
-        .into_iter()
-        .collect();
+        let collected: BTreeMap<_, _> =
+            collect_init_env_from(&proc_env, &[init_rc.as_path(), missing_classpath.as_path()])
+                .into_iter()
+                .collect();
 
         assert_eq!(
             collected.get("ANDROID_DATA").map(String::as_str),
@@ -662,5 +666,16 @@ on early-init
             collected.get("BOOTCLASSPATH").map(String::as_str),
             Some("/system/framework/core.jar")
         );
+        assert!(!collected.contains_key("PATH"));
+    }
+
+    #[test]
+    fn is_linker_env_matches_ld_prefix_only() {
+        use std::ffi::OsStr;
+        assert!(is_linker_env(OsStr::new("LD_PRELOAD")));
+        assert!(is_linker_env(OsStr::new("LD_LIBRARY_PATH")));
+        assert!(!is_linker_env(OsStr::new("OLD_PWD")));
+        assert!(!is_linker_env(OsStr::new("ld_preload")));
+        assert!(!is_linker_env(OsStr::new("PATH")));
     }
 }
