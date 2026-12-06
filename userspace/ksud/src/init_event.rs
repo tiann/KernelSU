@@ -8,26 +8,27 @@ use anyhow::{Context, Result};
 use log::{error, info, warn};
 use std::{path::Path, time::Instant};
 
-fn request_fastbootd_reboot() -> Result<()> {
+fn request_fastbootd_reboot() -> bool {
     // Android init uses bootloader fastboot when dynamic partitions are disabled
-    anyhow::ensure!(
-        matches!(
-            utils::getprop("ro.boot.dynamic_partitions").as_deref(),
-            Some("1" | "y" | "yes" | "on" | "true")
-        ),
-        "Fastbootd rescue requires dynamic partitions"
-    );
+    if !matches!(
+        utils::getprop("ro.boot.dynamic_partitions").as_deref(),
+        Some("1" | "y" | "yes" | "on" | "true")
+    ) {
+        info!("fastbootd rescue skipped: dynamic partitions are not enabled");
+        return false;
+    }
 
-    warn!("fastbootd rescue requested, rebooting through Android init");
     // SAFETY: Both C strings are NUL-terminated and valid for this call
     let ret = unsafe {
         libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
     };
-    anyhow::ensure!(
-        ret == 0,
-        "Failed to set sys.powerctl to reboot,fastboot ({ret})"
-    );
-    Ok(())
+    if ret != 0 {
+        warn!("failed to request fastbootd reboot ({ret}), continue normal boot");
+        return false;
+    }
+
+    info!("fastbootd rescue requested, rebooting through Android init");
+    true
 }
 
 pub fn on_post_fs_data() -> Result<()> {
@@ -38,17 +39,8 @@ pub fn on_post_fs_data() -> Result<()> {
 
     ksucalls::report_post_fs_data();
 
-    match ksucalls::check_kernel_fastbootd() {
-        Ok(true) => match request_fastbootd_reboot() {
-            Ok(()) => return Ok(()),
-            Err(error) => {
-                error!("fastbootd rescue failed, continue normal boot: {error:#}");
-            }
-        },
-        Ok(false) => {}
-        Err(error) => {
-            error!("failed to check fastbootd rescue request, continue normal boot: {error:#}");
-        }
+    if ksucalls::check_kernel_fastbootd() && request_fastbootd_reboot() {
+        return Ok(());
     }
 
     utils::umask(0);
