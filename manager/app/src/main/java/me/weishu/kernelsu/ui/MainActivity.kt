@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -49,6 +48,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
@@ -330,31 +330,32 @@ fun MainScreen(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(0)
 
-    var startupPreloadStarted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isFullFeatured) {
-        if (!isFullFeatured || startupPreloadStarted) {
-            return@LaunchedEffect
-        }
-
-        moduleViewModel.initializePreferences()
-        val moduleState = moduleViewModel.uiState.value
-        if (!moduleState.hasLoaded) {
-            if (!moduleState.isRefreshing) moduleViewModel.fetchModuleList()
-            moduleViewModel.uiState.first { it.hasLoaded }
-        }
-        moduleViewModel.syncModuleUpdateInfo(moduleViewModel.uiState.value.modules)
-
-        val superUserState = superUserViewModel.uiState.value
-        if (!superUserState.hasLoaded) {
-            superUserViewModel.initializePreferences()
-            if (superUserState.isRefreshing) {
-                superUserViewModel.uiState.first { it.hasLoaded }
-            } else {
-                superUserViewModel.loadAppList().join()
+    LifecycleResumeEffect(isFullFeatured, moduleViewModel) {
+        if (isFullFeatured) {
+            val state = moduleViewModel.uiState.value
+            if (!state.hasLoaded && !state.isRefreshing) {
+                moduleViewModel.initializePreferences()
+                moduleViewModel.fetchModuleList()
             }
         }
+        onPauseOrDispose {}
+    }
 
-        startupPreloadStarted = true
+    LaunchedEffect(isFullFeatured, moduleViewModel) {
+        if (isFullFeatured) {
+            val state = moduleViewModel.uiState.first { it.hasLoaded }
+            moduleViewModel.syncModuleUpdateInfo(state.modules)
+        }
+    }
+
+    LaunchedEffect(isFullFeatured, superUserViewModel) {
+        if (isFullFeatured) {
+            val state = superUserViewModel.uiState.value
+            if (!state.hasLoaded && !state.isRefreshing) {
+                superUserViewModel.initializePreferences()
+                superUserViewModel.loadAppList()
+            }
+        }
     }
 
     // Loading the app list just for a badge is too expensive; read the kernel allowlist instead.
