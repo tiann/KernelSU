@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.File
@@ -32,6 +33,9 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
     }
 
     lateinit var okhttpClient: OkHttpClient
+    val updateHttpClient: OkHttpClient by lazy {
+        okhttpClient.newBuilder().dispatcher(Dispatcher()).build()
+    }
     private val appViewModelStore by lazy { ViewModelStore() }
 
     private fun isUserUnlocked(): Boolean =

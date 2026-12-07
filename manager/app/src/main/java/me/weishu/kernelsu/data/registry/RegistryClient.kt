@@ -1,12 +1,15 @@
 package me.weishu.kernelsu.data.registry
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import java.io.IOException
 
 /** Fetches a document; throws [IOException] on network / HTTP errors. */
 fun interface RegistryFetcher {
     @Throws(IOException::class)
-    fun fetch(url: String): String
+    suspend fun fetch(url: String): String
 }
 
 /** Small key/value store for the last complete good copies. Keys are file-name safe. */
@@ -23,7 +26,7 @@ interface RegistryCache {
  * - The last complete, consistent copy is kept in [cache] and used when the network or
  *   parsing fails.
  *
- * Blocking; call from a background thread.
+ * Call from a background dispatcher for parsing and cache I/O.
  */
 class RegistryClient(
     baseUrl: String = RegistryUrls.DEFAULT_BASE_URL,
@@ -35,7 +38,7 @@ class RegistryClient(
 
     @Volatile
     private var current: RegistryCatalog? = null
-    private val lock = Any()
+    private val catalogMutex = Mutex()
 
     data class CatalogLoad(
         val catalog: RegistryCatalog,
@@ -61,10 +64,11 @@ class RegistryClient(
     fun currentCatalog(): RegistryCatalog? = current
 
     /** Reads index + list from the network, falling back to the last complete good copy. */
-    fun loadCatalog(): CatalogLoad = synchronized(lock) {
+    suspend fun loadCatalog(): CatalogLoad = catalogMutex.withLock {
         try {
             CatalogLoad(fetchCatalog())
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             val fallback = current ?: readCachedCatalog()
             if (fallback != null) {
                 current = fallback
@@ -76,9 +80,9 @@ class RegistryClient(
     }
 
     /** Returns the catalog in memory, or loads one (network, then cache). */
-    fun catalog(): RegistryCatalog = current ?: loadCatalog().catalog
+    suspend fun catalog(): RegistryCatalog = current ?: loadCatalog().catalog
 
-    private fun fetchCatalog(): RegistryCatalog {
+    private suspend fun fetchCatalog(): RegistryCatalog {
         var lastError: Exception? = null
         repeat(2) {
             val indexText = fetcher.fetch(resolve(RegistryUrls.INDEX_PATH))
@@ -110,7 +114,7 @@ class RegistryClient(
         RegistryCatalog(index, modules.modules, fromCache = true)
     }.getOrNull()
 
-    private fun fetchDetail(summary: ApiModuleSummary): Pair<String, ApiModuleDetail> {
+    private suspend fun fetchDetail(summary: ApiModuleSummary): Pair<String, ApiModuleDetail> {
         val text = fetcher.fetch(resolve(summary.detail))
         val detail = parser.parseDetail(text)
         if (detail.id != summary.id) throw RegistryFormatException("Detail id ${detail.id} != ${summary.id}")
@@ -121,7 +125,7 @@ class RegistryClient(
      * Loads a module detail consistent with the catalog. Throws [ModuleNotInIndexException]
      * when the module is not part of the current index.
      */
-    fun loadDetail(id: String): DetailLoad {
+    suspend fun loadDetail(id: String): DetailLoad {
         // A catalog loaded right here is as fresh as a re-read would be.
         var refreshed = current == null
         val catalog = catalog()
@@ -134,7 +138,7 @@ class RegistryClient(
             }
             // The site was redeployed in between: re-read index + list once, never mix builds.
             refreshed = true
-            val fresh = synchronized(lock) { fetchCatalog() }
+            val fresh = catalogMutex.withLock { fetchCatalog() }
             val freshSummary = fresh.find(id) ?: throw ModuleNotInIndexException(id)
             val (freshText, freshDetail) =
                 if (detail.buildId == fresh.buildId) text to detail else fetchDetail(freshSummary)
@@ -146,14 +150,19 @@ class RegistryClient(
         } catch (e: ModuleNotInIndexException) {
             throw e
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             // The detail may be gone because the module was removed in a newer build: re-read
             // index + list once. Offline, the cached fallback below still applies.
             if (!refreshed) {
-                val fresh = runCatching { synchronized(lock) { fetchCatalog() } }.getOrNull()
+                val fresh = runCatching { catalogMutex.withLock { fetchCatalog() } }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
                 if (fresh != null) {
                     val freshSummary = fresh.find(id) ?: throw ModuleNotInIndexException(id)
                     if (fresh.buildId != catalog.buildId) {
-                        runCatching { fetchDetail(freshSummary) }.getOrNull()
+                        runCatching { fetchDetail(freshSummary) }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()
                             ?.takeIf { (_, detail) -> detail.buildId == fresh.buildId }
                             ?.let { (text, detail) ->
                                 writeDetail(id, text)
@@ -173,7 +182,7 @@ class RegistryClient(
     }
 
     /** Loads the README HTML, or null if the module has none. Falls back to a cached copy of the same build. */
-    fun loadReadme(detail: ApiModuleDetail): Readme? {
+    suspend fun loadReadme(detail: ApiModuleDetail): Readme? {
         val path = detail.readme ?: return null
         val key = "readme-${detail.id}"
         return try {
@@ -181,6 +190,7 @@ class RegistryClient(
             runCatching { cache.write(key, detail.buildId + "\n" + html) }
             Readme(html)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             val cached = runCatching { cache.read(key) }.getOrNull() ?: throw e
             val buildId = cached.substringBefore('\n')
             if (buildId != detail.buildId) throw e

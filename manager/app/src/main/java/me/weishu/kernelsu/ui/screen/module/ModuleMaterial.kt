@@ -340,6 +340,7 @@ fun ModulePagerMaterial(
                 },
                 scrollBehavior = scrollBehavior,
                 searchContent = { bottomPadding, closeSearch ->
+                    if (uiState.magiskInstalled) return@SearchAppBar
                     val latestSearchResults = rememberUpdatedState(uiState.searchResults)
                     ScrollToTopOnChange(
                         searchListState,

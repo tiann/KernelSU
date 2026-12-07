@@ -41,13 +41,13 @@ import me.weishu.kernelsu.ui.webui.WebUIActivity
 fun ModulePager(
     bottomInnerPadding: Dp,
     isCurrentPage: Boolean = true,
+    viewModel: ModuleViewModel = viewModel(),
 ) {
     val uiMode = LocalUiMode.current
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val resource = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val viewModel = viewModel<ModuleViewModel>()
     val scope = rememberCoroutineScope()
     val rawUiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -75,20 +75,17 @@ fun ModulePager(
                 notificationPermissionRequested = true
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-        } else if (!rawUiState.searchStatus.isCollapsed()) {
-            viewModel.updateSearchStatus(rawUiState.searchStatus.copy(searchText = "", current = SearchStatus.Status.COLLAPSED))
+        } else {
+            viewModel.dismissConfirmRequest()
+            if (!rawUiState.searchStatus.isCollapsed()) {
+                viewModel.updateSearchStatus(rawUiState.searchStatus.copy(searchText = "", current = SearchStatus.Status.COLLAPSED))
+            }
         }
     }
 
     LifecycleResumeEffect(Unit) {
         if (initialResumeHandled.value && latestIsCurrentPage) {
-            val state = viewModel.uiState.value
-            if (!state.isRefreshing) {
-                viewModel.fetchModuleList(
-                    checkUpdate = !state.hasLoaded || viewModel.isNeedRefresh,
-                    resort = !state.hasLoaded || viewModel.isNeedRefresh,
-                )
-            }
+            viewModel.refreshOnResume()
         }
         initialResumeHandled.value = true
         onPauseOrDispose {}
@@ -96,7 +93,7 @@ fun ModulePager(
 
     val actions = ModuleActions(
         onRefresh = {
-            viewModel.fetchModuleList(checkUpdate = true)
+            viewModel.fetchModuleList(updateCheck = ModuleViewModel.UpdateCheck.Force)
         },
         onSearchStatusChange = {
             viewModel.updateSearchStatus(it)
@@ -108,7 +105,12 @@ fun ModulePager(
             viewModel.updateSearchText("")
         },
         onRequestUpdateConfirmation = { module, updateInfo ->
-            viewModel.requestUpdateConfirmation(module, updateInfo)
+            if (rawUiState.installButtonVisible) {
+                viewModel.requestUpdateConfirmation(module, updateInfo)
+            } else {
+                val message = if (rawUiState.isSafeMode) R.string.safe_mode_module_disabled else R.string.module_magisk_conflict
+                viewModel.emitEffect(ModuleEffect.Toast(resource.getString(message)))
+            }
         },
         onRequestUninstallConfirmation = { module ->
             viewModel.requestUninstallConfirmation(module)

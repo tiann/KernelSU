@@ -57,7 +57,6 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
@@ -141,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel = viewModel<MainActivityViewModel>()
+            val moduleViewModel = viewModel<ModuleViewModel>()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val selectedMainPage by viewModel.selectedMainPage.collectAsStateWithLifecycle()
             val appSettings = uiState.appSettings
@@ -211,6 +211,7 @@ class MainActivity : ComponentActivity() {
                     val mainScreenEntry = @Composable {
                         MainScreen(
                             initialPage = selectedMainPage,
+                            moduleViewModel = moduleViewModel,
                             pagerInterceptionMode = uiState.pagerInterceptionMode,
                             onPageChanged = viewModel::setSelectedMainPage,
                         )
@@ -240,14 +241,23 @@ class MainActivity : ComponentActivity() {
                             entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }
                             entry<Route.TemplateEditor>(swipeDismiss = swipeDismiss) { key -> TemplateEditorScreen(key.template, key.readOnly) }
                             entry<Route.AppProfile>(swipeDismiss = swipeDismiss) { key -> AppProfileScreen(key.uid) }
-                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen() }
-                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key -> ModuleRepoDetailScreen(key.module) }
+                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen(moduleViewModel) }
+                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key ->
+                                ModuleRepoDetailScreen(
+                                    key.module,
+                                    moduleViewModel
+                                )
+                            }
                             entry<Route.Install>(swipeDismiss = swipeDismiss) { InstallScreen() }
                             entry<Route.Flash>(swipeDismiss = if (flashBackEnabled) swipeDismiss else NavSwipeDirection.None) { key ->
                                 FlashScreen(
                                     key.flashIt,
                                     onBackEnabledChange = { enabled ->
                                         if (navigator.current() == key) flashBackEnabled = enabled
+                                    },
+                                    onModuleFlashFinished = {
+                                        moduleViewModel.markNeedRefresh()
+                                        moduleViewModel.fetchModuleList()
                                     },
                                 )
                             }
@@ -298,6 +308,7 @@ val LocalMainPagerState = staticCompositionLocalOf<MainPagerState> { error("Loca
 @Composable
 fun MainScreen(
     initialPage: Int = 0,
+    moduleViewModel: ModuleViewModel,
     pagerInterceptionMode: Int = PagerInterceptionMode.CrossAxisInterceptor.ordinal,
     onPageChanged: (Int) -> Unit = {},
 ) {
@@ -320,7 +331,6 @@ fun MainScreen(
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
     val badgeEnabled = enableNavigationBadge && isFullFeatured
-    val moduleViewModel = viewModel<ModuleViewModel>()
     val moduleUiState by moduleViewModel.uiState.collectAsStateWithLifecycle()
 
     val superUserViewModel = viewModel<SuperUserViewModel>()
@@ -334,18 +344,10 @@ fun MainScreen(
         if (isFullFeatured) {
             val state = moduleViewModel.uiState.value
             if (!state.hasLoaded && !state.isRefreshing) {
-                moduleViewModel.initializePreferences()
                 moduleViewModel.fetchModuleList()
             }
         }
         onPauseOrDispose {}
-    }
-
-    LaunchedEffect(isFullFeatured, moduleViewModel) {
-        if (isFullFeatured) {
-            val state = moduleViewModel.uiState.first { it.hasLoaded }
-            moduleViewModel.syncModuleUpdateInfo(state.modules)
-        }
     }
 
     LaunchedEffect(isFullFeatured, superUserViewModel) {
@@ -432,7 +434,7 @@ fun MainScreen(
                     when (page) {
                         0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
                         1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
-                        2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
+                        2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage, moduleViewModel)
                         3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                     }
                 }

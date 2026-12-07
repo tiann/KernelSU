@@ -27,7 +27,11 @@ import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.util.reboot
 
 @Composable
-fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
+fun FlashScreen(
+    flashIt: FlashIt,
+    onBackEnabledChange: (Boolean) -> Unit,
+    onModuleFlashFinished: () -> Unit,
+) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -67,7 +71,10 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
         logContent = logContent,
         onTextUpdate = { text = it },
         onShowRebootChange = { showRebootAction = it },
-        onFlashingStatusChange = { flashingStatus = it },
+        onFlashingStatusChange = { status ->
+            flashingStatus = status
+            if (flashIt is FlashIt.FlashModules) onModuleFlashFinished()
+        },
         enabled = flashingEnabled,
     )
 

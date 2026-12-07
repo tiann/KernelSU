@@ -71,7 +71,7 @@ data class ModuleActions(
     val onSearchStatusChange: (SearchStatus) -> Unit,
     val onSearchTextChange: (String) -> Unit,
     val onClearSearch: () -> Unit,
-    val onRequestUpdateConfirmation: (Module, ModuleUpdateInfo) -> Unit,
+    val onRequestUpdateConfirmation: suspend (Module, ModuleUpdateInfo) -> Unit,
     val onRequestUninstallConfirmation: (Module) -> Unit,
     val onDismissConfirmRequest: () -> Unit,
     val onConfirmUpdate: (ModuleConfirmRequest.Update) -> Unit,
