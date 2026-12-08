@@ -36,7 +36,7 @@ interface ConfirmDialogVisuals : Parcelable {
     val confirm: String?
     val dismiss: String?
 
-    /** Registry-hosted content: rendered with JavaScript off and network locked to the registry. */
+    /** Registry-hosted content whose images are restricted to the registry origin. */
     val isRestricted: Boolean get() = false
 }
 
