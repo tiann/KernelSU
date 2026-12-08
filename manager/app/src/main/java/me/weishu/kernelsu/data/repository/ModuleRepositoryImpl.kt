@@ -11,7 +11,6 @@ import me.weishu.kernelsu.ui.util.readJson
 import okhttp3.CacheControl
 import okhttp3.Request
 import org.json.JSONArray
-import org.json.JSONObject
 
 class ModuleRepositoryImpl : ModuleRepository {
 

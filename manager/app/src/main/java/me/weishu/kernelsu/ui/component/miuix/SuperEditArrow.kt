@@ -16,13 +16,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.filter.FilterNumber
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun SuperEditArrow(
@@ -75,7 +78,8 @@ private fun EditDialog(
 ) {
     val filter = remember(dialogTextFieldValue) { FilterNumber(dialogTextFieldValue) }
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = title,
         onDismissRequest = {
@@ -83,7 +87,7 @@ private fun EditDialog(
             filter.setInputValue(dialogTextFieldValue.toString())
         },
         content = {
-            TextField(
+            GlassTextField(
                 modifier = Modifier.padding(bottom = 16.dp),
                 value = filter.getInputValue(),
                 maxLines = 1,
@@ -95,17 +99,17 @@ private fun EditDialog(
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TextButton(
-                    text = stringResource(android.R.string.cancel),
+                GlassDialogButton(
                     onClick = {
                         onDismissRequest()
                         filter.setInputValue(dialogTextFieldValue.toString())
                     },
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
                 Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = stringResource(R.string.confirm),
+                GlassDialogButton(
                     onClick = {
                         onDismissRequest()
                         with(filter.getInputValue().text) {
@@ -119,8 +123,10 @@ private fun EditDialog(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                }
             }
         }
     )

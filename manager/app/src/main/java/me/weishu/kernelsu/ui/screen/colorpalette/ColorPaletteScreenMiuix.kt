@@ -5,12 +5,10 @@ import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,20 +30,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuOpen
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.CallToAction
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.DesignServices
-import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material.icons.rounded.Swipe
-import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,7 +38,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,36 +50,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
-import com.materialkolor.rememberDynamicColorScheme
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.miuix.ScaleDialog
+import me.weishu.kernelsu.ui.theme.ColorMode
+import me.weishu.kernelsu.ui.theme.LocalColorMode
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
+import me.weishu.kernelsu.ui.theme.PaletteStyle
+import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import me.weishu.kernelsu.ui.theme.keyColorOptions
-import me.weishu.kernelsu.ui.util.BlurredBar
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
+import me.weishu.kernelsu.ui.util.overScrollTopAppBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
+import me.weishu.kernelsu.ui.util.shouldShowSplitPane
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import kotlin.math.roundToInt
 
 @Composable
 fun ColorPaletteScreenMiuix(
@@ -106,36 +96,33 @@ fun ColorPaletteScreenMiuix(
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlurState = LocalEnableBlur.current
     val backdrop = rememberBlurBackdrop(enableBlurState)
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
+    val tabBackdrop = backdrop ?: rememberLayerBackdrop()
     val uiState = state.uiState
-    val currentColorMode = state.currentColorMode
-    val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
 
     Scaffold(
         topBar = {
-            BlurredBar(backdrop) {
-                TopAppBar(
-                    color = barColor,
-                    title = stringResource(R.string.settings_theme),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = actions.onBack
-                        ) {
-                            val layoutDirection = LocalLayoutDirection.current
-                            Icon(
-                                modifier = Modifier.graphicsLayer {
-                                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                },
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = null,
-                                tint = colorScheme.onBackground
-                            )
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                backdrop = backdrop,
+                progressiveBlur = true,
+                expandable = !shouldShowSplitPane(),
+                title = stringResource(R.string.settings_theme),
+                navigationIcon = {
+                    GlassIconButton(
+                        onClick = actions.onBack
+                    ) {
+                        val layoutDirection = LocalLayoutDirection.current
+                        Icon(
+                            modifier = Modifier.size(28.dp).graphicsLayer {
+                                if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                            },
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                            contentDescription = null,
+                            tint = colorScheme.onBackground
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
         popupHost = { },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
@@ -147,7 +134,7 @@ fun ColorPaletteScreenMiuix(
                 modifier = Modifier
                     .fillMaxHeight()
                     .scrollEndHaptic()
-                    .overScrollVertical()
+                    .overScrollTopAppBar(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .padding(horizontal = 12.dp),
                 contentPadding = innerPadding,
@@ -156,13 +143,9 @@ fun ColorPaletteScreenMiuix(
                 item {
                     Spacer(modifier = Modifier.height(32.dp))
                     ThemePreviewCardMiuix(
-                        keyColor = uiState.keyColor,
-                        isDark = isDark,
-                        miuixMonet = uiState.miuixMonet,
+                        enableBlur = uiState.enableBlur,
                         enableFloatingBottomBar = uiState.enableFloatingBottomBar,
                         enableFloatingBottomBarBlur = uiState.enableFloatingBottomBarBlur,
-                        paletteStyle = state.currentPaletteStyle,
-                        colorSpec = state.currentColorSpec,
                     )
                     Spacer(modifier = Modifier.height(72.dp))
 
@@ -171,10 +154,14 @@ fun ColorPaletteScreenMiuix(
                         stringResource(id = R.string.settings_theme_mode_light),
                         stringResource(id = R.string.settings_theme_mode_dark),
                     )
-                    TabRow(
+                    GlassSegmentedTabRow(
+                        backdrop = tabBackdrop,
+                        surfaceAlpha = 0f,
+                        stroke = null,
+                        shadow = null,
                         tabs = themeItems,
-                        selectedTabIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
-                        onTabSelected = { index ->
+                        selectedIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
+                        onSelect = { index ->
                             actions.onSetThemeMode(index)
                         },
                     )
@@ -186,14 +173,6 @@ fun ColorPaletteScreenMiuix(
                     ) {
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_monet),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Wallpaper,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_monet),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
                             checked = uiState.miuixMonet,
                             onCheckedChange = {
                                 actions.onSetMiuixMonet(it)
@@ -223,17 +202,10 @@ fun ColorPaletteScreenMiuix(
                                     stringResource(id = R.string.color_sakura),
                                 )
                                 val colorValues = listOf(0) + keyColorOptions
-                                OverlayDropdownPreference(
+                                GlassDropdownPreference(
+                                    backdrop = LocalPageBackdrop.current,
                                     title = stringResource(id = R.string.settings_key_color),
                                     items = colorItems,
-                                    startAction = {
-                                        Icon(
-                                            Icons.Rounded.Colorize,
-                                            modifier = Modifier.padding(end = 6.dp),
-                                            contentDescription = stringResource(id = R.string.settings_key_color),
-                                            tint = colorScheme.onBackground
-                                        )
-                                    },
                                     selectedIndex = colorValues.indexOf(uiState.keyColor).takeIf { it >= 0 } ?: 0,
                                     onSelectedIndexChange = { index ->
                                         actions.onSetKeyColor(colorValues[index])
@@ -245,16 +217,9 @@ fun ColorPaletteScreenMiuix(
                                 ) {
                                     Column {
                                         val styles = PaletteStyle.entries
-                                        OverlayDropdownPreference(
+                                        GlassDropdownPreference(
+                                            backdrop = LocalPageBackdrop.current,
                                             title = stringResource(R.string.settings_color_style),
-                                            startAction = {
-                                                Icon(
-                                                    Icons.Rounded.Style,
-                                                    modifier = Modifier.padding(end = 6.dp),
-                                                    contentDescription = stringResource(id = R.string.settings_color_style),
-                                                    tint = colorScheme.onBackground
-                                                )
-                                            },
                                             items = styles.map { it.name },
                                             selectedIndex = styles.indexOfFirst { it.name == uiState.colorStyle }.coerceAtLeast(0),
                                             onSelectedIndexChange = { index ->
@@ -262,19 +227,15 @@ fun ColorPaletteScreenMiuix(
                                             }
                                         )
 
-                                        val specs = ColorSpec.SpecVersion.entries
-                                        OverlayDropdownPreference(
+                                        val isCmf = state.currentPaletteStyle == PaletteStyle.Cmf
+                                        val specs = if (isCmf) listOf(ColorSpec.SpecVersion.SPEC_2026)
+                                        else ColorSpec.SpecVersion.entries.filter { it != ColorSpec.SpecVersion.SPEC_2026 }
+                                        GlassDropdownPreference(
+                                            backdrop = LocalPageBackdrop.current,
                                             title = stringResource(R.string.settings_color_spec),
-                                            startAction = {
-                                                Icon(
-                                                    Icons.Rounded.DesignServices,
-                                                    modifier = Modifier.padding(end = 6.dp),
-                                                    contentDescription = stringResource(id = R.string.settings_color_spec),
-                                                    tint = colorScheme.onBackground
-                                                )
-                                            },
                                             items = specs.map { it.name },
                                             selectedIndex = specs.indexOfFirst { it.name == uiState.colorSpec }.coerceAtLeast(0),
+                                            enabled = !isCmf,
                                             onSelectedIndexChange = { index ->
                                                 actions.onSetColorSpec(specs[index].name)
                                             }
@@ -294,14 +255,6 @@ fun ColorPaletteScreenMiuix(
                             SwitchPreference(
                                 title = stringResource(id = R.string.settings_enable_blur),
                                 summary = stringResource(id = R.string.settings_enable_blur_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.BlurOn,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_enable_blur),
-                                        tint = colorScheme.onBackground
-                                    )
-                                },
                                 checked = uiState.enableBlur,
                                 onCheckedChange = {
                                     actions.onSetEnableBlur(it)
@@ -311,14 +264,6 @@ fun ColorPaletteScreenMiuix(
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_floating_bottom_bar),
                             summary = stringResource(id = R.string.settings_floating_bottom_bar_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.CallToAction,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_floating_bottom_bar),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
                             checked = uiState.enableFloatingBottomBar,
                             onCheckedChange = {
                                 actions.onSetEnableFloatingBottomBar(it)
@@ -328,14 +273,6 @@ fun ColorPaletteScreenMiuix(
                             SwitchPreference(
                                 title = stringResource(id = R.string.settings_enable_glass),
                                 summary = stringResource(id = R.string.settings_enable_glass_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.WaterDrop,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_enable_glass),
-                                        tint = colorScheme.onBackground
-                                    )
-                                },
                                 checked = uiState.enableFloatingBottomBarBlur,
                                 onCheckedChange = {
                                     actions.onSetEnableFloatingBottomBarBlur(it)
@@ -345,14 +282,6 @@ fun ColorPaletteScreenMiuix(
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_navigation_badge),
                             summary = stringResource(id = R.string.settings_navigation_badge_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Pin,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_navigation_badge),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
                             checked = uiState.enableNavigationBadge,
                             onCheckedChange = {
                                 actions.onSetEnableNavigationBadge(it)
@@ -369,14 +298,6 @@ fun ColorPaletteScreenMiuix(
                             SwitchPreference(
                                 title = stringResource(id = R.string.settings_enable_predictive_back),
                                 summary = stringResource(id = R.string.settings_enable_predictive_back_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.MenuOpen,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_enable_predictive_back),
-                                        tint = colorScheme.onBackground
-                                    )
-                                },
                                 checked = uiState.enablePredictiveBack,
                                 onCheckedChange = {
                                     actions.onSetEnablePredictiveBack(it)
@@ -386,33 +307,17 @@ fun ColorPaletteScreenMiuix(
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_enable_swipe_dismiss),
                             summary = stringResource(id = R.string.settings_enable_swipe_dismiss_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Swipe,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_enable_swipe_dismiss),
-                                    tint = colorScheme.onBackground,
-                                )
-                            },
                             checked = uiState.enableSwipeDismiss,
                             onCheckedChange = actions.onSetEnableSwipeDismiss,
                         )
-                        OverlayDropdownPreference(
+                        GlassDropdownPreference(
+                            backdrop = LocalPageBackdrop.current,
                             title = stringResource(id = R.string.settings_pager_gesture_mode),
                             items = listOf(
                                 stringResource(id = R.string.settings_pager_gesture_native),
                                 stringResource(id = R.string.settings_pager_gesture_cross_axis),
-                                stringResource(id = R.string.settings_pager_gesture_ios_like),
                             ),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.ViewCarousel,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_pager_gesture_mode),
-                                    tint = colorScheme.onBackground,
-                                )
-                            },
-                            selectedIndex = uiState.pagerInterceptionMode.coerceIn(0, 2),
+                            selectedIndex = uiState.pagerInterceptionMode,
                             onSelectedIndexChange = actions.onSetPagerInterceptionMode,
                         )
 
@@ -420,18 +325,11 @@ fun ColorPaletteScreenMiuix(
                         ArrowPreference(
                             title = stringResource(id = R.string.settings_page_scale),
                             summary = stringResource(id = R.string.settings_page_scale_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.AspectRatio,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_page_scale),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
                             endActions = {
                                 Text(
                                     text = "${(sliderValue * 100).toInt()}%",
                                     color = colorScheme.onSurfaceVariantActions,
+                                    fontSize = textStyles.body2.fontSize,
                                 )
                             },
                             onClick = { showScaleDialog.value = !showScaleDialog.value },
@@ -472,18 +370,11 @@ fun ColorPaletteScreenMiuix(
                         BasicComponent(
                             title = stringResource(id = R.string.settings_module_description_max_lines),
                             summary = stringResource(id = R.string.settings_module_description_max_lines_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Rounded.Description,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_module_description_max_lines),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
                             endActions = {
                                 Text(
                                     text = "$linesValue " + stringResource(R.string.unit_lines),
                                     color = colorScheme.onSurfaceVariantActions,
+                                    fontSize = textStyles.body2.fontSize,
                                 )
                             },
                             bottomAction = {
@@ -522,42 +413,31 @@ fun ColorPaletteScreenMiuix(
 @SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 private fun ThemePreviewCardMiuix(
-    keyColor: Int,
-    isDark: Boolean,
-    miuixMonet: Boolean,
+    enableBlur: Boolean,
     enableFloatingBottomBar: Boolean = false,
     enableFloatingBottomBarBlur: Boolean = false,
-    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
-    colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2021,
 ) {
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.toFloat()
     val screenHeight = configuration.screenHeightDp.toFloat()
     val screenRatio = screenWidth / screenHeight
     val useRail = useNavigationRail(enableFloatingBottomBar)
+    val blurBottomBar = if (enableFloatingBottomBar) enableFloatingBottomBarBlur else enableBlur
 
-    val seedColor = if (keyColor == 0) colorScheme.primary else Color(keyColor)
-    val effectiveStyle = if (keyColor == 0) PaletteStyle.TonalSpot else paletteStyle
-    val effectiveSpec = if (keyColor == 0) ColorSpec.SpecVersion.Default else colorSpec
-    val dynamicCs = rememberDynamicColorScheme(
-        seedColor = seedColor,
-        isDark = isDark,
-        style = effectiveStyle,
-        specVersion = effectiveSpec,
-    )
-
-    val bgColor = if (miuixMonet) dynamicCs.background else colorScheme.surface
-    val textColor = if (miuixMonet) dynamicCs.onSurface else colorScheme.onBackground
+    val colors = colorScheme
+    val monet = ColorMode.fromValue(LocalColorMode.current).isMonet
+    val bgColor = if (monet) colors.background else colors.surface
+    val textColor = if (monet) colors.onSurface else colors.onBackground
     val accentCardColor = when {
-        miuixMonet -> dynamicCs.secondaryContainer
-        isDark -> Color(0xFF1A3825)
+        monet -> colors.secondaryContainer
+        isInDarkTheme() -> Color(0xFF1A3825)
         else -> Color(0xFFDFFAE4)
     }
-    val cardColor = if (miuixMonet) dynamicCs.surfaceContainerHighest else colorScheme.surfaceVariant
-    val navBarColor = if (miuixMonet) dynamicCs.surfaceContainer else colorScheme.surface
-    val iconColor = if (miuixMonet) dynamicCs.primary else colorScheme.primary
-    val navSelectedColor = colorScheme.onSurfaceContainer
-    val navUnselectedColor = colorScheme.onSurfaceContainer.copy(alpha = 0.5f)
+    val cardColor = if (monet) colors.surfaceContainerHighest else colors.surfaceVariant
+    val navBarColor = if (monet) colors.surfaceContainer else colors.surface
+    val iconColor = colors.primary
+    val navSelectedColor = colors.onSurfaceContainer
+    val navUnselectedColor = navSelectedColor.copy(alpha = 0.5f)
 
     Box(
         modifier = Modifier
@@ -571,7 +451,7 @@ private fun ThemePreviewCardMiuix(
                 .aspectRatio(screenRatio)
                 .clip(RoundedCornerShape(20.dp))
                 .background(bgColor)
-                .border(1.dp, colorScheme.outline, RoundedCornerShape(20.dp))
+                .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
         ) {
             val content = @Composable {
                 Column {
@@ -663,7 +543,7 @@ private fun ThemePreviewCardMiuix(
                 content()
             }
 
-            if (!useRail && enableFloatingBottomBar) {
+            if (!useRail) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -674,7 +554,7 @@ private fun ThemePreviewCardMiuix(
                             .height(28.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (enableFloatingBottomBarBlur) navBarColor.copy(alpha = 0.5f)
+                                if (blurBottomBar) navBarColor.copy(alpha = 0.72f)
                                 else navBarColor
                             )
                             .border(0.5.dp, textColor.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
@@ -688,37 +568,6 @@ private fun ThemePreviewCardMiuix(
                                     .size(13.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(if (it == 0) iconColor else textColor)
-                            )
-                        }
-                    }
-                }
-            } else if (!useRail) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .background(textColor.copy(alpha = 0.1f))
-                    )
-                    Row(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .fillMaxWidth()
-                            .background(navBarColor)
-                            .padding(top = 2.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        repeat(4) {
-                            Box(
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (it == 0) navSelectedColor else navUnselectedColor)
                             )
                         }
                     }

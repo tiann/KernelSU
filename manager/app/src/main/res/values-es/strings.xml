@@ -176,7 +176,6 @@
     <string name="settings_pager_gesture_mode">Modo de gesto entre páginas</string>
     <string name="settings_pager_gesture_native">Predeterminado</string>
     <string name="settings_pager_gesture_cross_axis">Eje cruzado</string>
-    <string name="settings_pager_gesture_ios_like">Estilo iOS</string>
     <string name="settings_module_check_update">Buscar actualizaciones de módulos</string>
     <string name="grant_root_failed">¡No se ha podido conceder el acceso root!</string>
     <string name="home_pr_build_warning">Esta es una compilación de depuración de un PR. ¡NO la uses en producción!</string>

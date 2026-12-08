@@ -41,7 +41,7 @@ interface ConfirmDialogVisuals : Parcelable {
 }
 
 @Parcelize
-private data class ConfirmDialogVisualsImpl(
+internal data class ConfirmDialogVisualsImpl(
     override val title: String,
     override val content: String?,
     override val isMarkdown: Boolean,

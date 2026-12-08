@@ -21,13 +21,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import me.weishu.kernelsu.ui.util.getCurrentKmi
 import me.weishu.kernelsu.ui.util.getSupportedKmis
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun ChooseKmiDialogMiuix(
@@ -42,14 +45,16 @@ fun ChooseKmiDialogMiuix(
         value = getCurrentKmi()
     }
     val currentSelection = rememberSaveable(currentKmi) { mutableStateOf(currentKmi) }
-    OverlayDialog(
+    val cancel = {
+        onDismissRequest()
+        currentSelection.value = currentKmi
+    }
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = stringResource(R.string.select_kmi),
         summary = stringResource(R.string.current_kmi, currentKmi.let { it.ifBlank { "Unknown" } }),
-        onDismissRequest = {
-            onDismissRequest()
-            currentSelection.value = currentKmi
-        },
+        onDismissRequest = cancel,
         insideMargin = DpSize(0.dp, 24.dp),
         content = {
             Column(modifier = Modifier.heightIn(max = 500.dp)) {
@@ -73,25 +78,24 @@ fun ChooseKmiDialogMiuix(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(
-                        onClick = {
-                            onDismissRequest()
-                            currentSelection.value = currentKmi
-                        },
-                        text = stringResource(android.R.string.cancel),
+                    GlassDialogButton(
+                        onClick = cancel,
                         modifier = Modifier.weight(1f),
-                    )
+                    ) {
+                        Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                    }
                     Spacer(modifier = Modifier.width(20.dp))
-                    TextButton(
+                    GlassDialogButton(
                         enabled = supportedKMIs.contains(currentSelection.value),
                         onClick = {
                             onSelected(currentSelection.value)
                             onDismissRequest()
                         },
-                        text = stringResource(R.string.confirm),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }

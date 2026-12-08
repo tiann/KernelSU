@@ -2,7 +2,6 @@ package me.weishu.kernelsu.ui.screen.sulog
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,15 +12,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -29,30 +25,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -62,45 +52,51 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.weishu.kernelsu.R
-import me.weishu.kernelsu.ui.component.ListPopupDefaults
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
 import me.weishu.kernelsu.ui.component.SearchStatus
-import me.weishu.kernelsu.ui.component.miuix.SearchBarFake
-import me.weishu.kernelsu.ui.component.miuix.SearchBox
+import me.weishu.kernelsu.ui.component.miuix.GlassMenuButton
+import me.weishu.kernelsu.ui.component.miuix.GlassSearchButton
 import me.weishu.kernelsu.ui.component.miuix.SearchPager
 import me.weishu.kernelsu.ui.component.miuix.WarningCard
+import me.weishu.kernelsu.ui.component.miuix.searchPageModifier
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
-import me.weishu.kernelsu.ui.util.BlurredBar
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import me.weishu.kernelsu.ui.util.SulogEntry
 import me.weishu.kernelsu.ui.util.SulogEventFilter
+import me.weishu.kernelsu.ui.util.SulogFile
+import me.weishu.kernelsu.ui.util.overScrollTopAppBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
+import me.weishu.kernelsu.ui.util.rememberTopBarOverlap
+import me.weishu.kernelsu.ui.util.shouldShowSplitPane
+import me.weishu.kernelsu.ui.util.withContentPadding
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Filter
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -109,37 +105,28 @@ fun SulogScreenMiuix(
     actions: SulogActions,
 ) {
     val enableBlur = LocalEnableBlur.current
-    val density = LocalDensity.current
     val scrollBehavior = MiuixScrollBehavior()
-    val dynamicTopPadding by remember {
-        derivedStateOf { 12.dp * (1f - scrollBehavior.state.collapsedFraction) }
-    }
     val backdrop = rememberBlurBackdrop(enableBlur)
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else colorScheme.surface
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
-    val fileSelector = buildSulogFileSelector(state.files, state.selectedFilePath)
     val refreshTexts = listOf(
         stringResource(R.string.refresh_pulling),
         stringResource(R.string.refresh_release),
         stringResource(R.string.refresh_refresh),
         stringResource(R.string.refresh_complete),
     )
-    var searchStatus by remember { mutableStateOf(SearchStatus("")) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedEntry by remember { mutableStateOf<SulogEntry?>(null) }
 
-    LaunchedEffect(state.searchText, state.visibleEntries) {
-        searchStatus = searchStatus.copy(
-            searchText = state.searchText,
-            resultStatus = if (state.searchText.isBlank()) SearchStatus.ResultStatus.DEFAULT else SearchStatus.ResultStatus.SHOW,
-        )
-    }
+    val searchStatus = SearchStatus(
+        label = "",
+        searchText = state.searchText,
+        current = if (searchExpanded) SearchStatus.Status.EXPANDED else SearchStatus.Status.COLLAPSED,
+        resultStatus = if (state.searchText.isBlank()) SearchStatus.ResultStatus.DEFAULT else SearchStatus.ResultStatus.SHOW,
+    )
 
     fun onSearchStatusChange(nextStatus: SearchStatus) {
-        searchStatus = nextStatus.copy(
-            resultStatus = if (nextStatus.searchText.isBlank()) SearchStatus.ResultStatus.DEFAULT else SearchStatus.ResultStatus.SHOW,
-        )
+        searchExpanded = nextStatus.shouldExpand()
         actions.onSearchTextChange(nextStatus.searchText)
     }
 
@@ -149,226 +136,198 @@ fun SulogScreenMiuix(
         onDismiss = { selectedEntry = null },
     )
 
-    Scaffold(
-        topBar = {
-            BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
-                    TopAppBar(
-                        color = barColor,
-                        title = stringResource(R.string.settings_sulog),
-                        navigationIcon = {
-                            IconButton(
-                                onClick = actions.onBack,
-                            ) {
-                                val layoutDirection = LocalLayoutDirection.current
-                                Icon(
-                                    modifier = Modifier.graphicsLayer {
-                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                    },
-                                    imageVector = MiuixIcons.Back,
-                                    contentDescription = null,
-                                    tint = colorScheme.onSurface,
-                                )
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = searchStatus.searchPageModifier(),
+            topBar = {
+                val overlap = rememberTopBarOverlap(listState, scrollBehavior)
+                GlassTopAppBar(
+                    expandable = !shouldShowSplitPane(),
+                    contentModifier = Modifier.glassSearchBarTransition(searchStatus.shouldExpand(), enableBlur) { 1f },
+                    backdrop = backdrop,
+                    progressiveBlur = true,
+                    title = stringResource(R.string.settings_sulog),
+                    navigationIcon = {
+                        GlassIconButton(
+                            onClick = actions.onBack,
+                        ) {
+                            val layoutDirection = LocalLayoutDirection.current
+                            Icon(
+                                modifier = Modifier.size(28.dp).graphicsLayer {
+                                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                },
+                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                                contentDescription = null,
+                                tint = colorScheme.onSurface,
+                            )
+                        }
+                    },
+                    actions = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassSearchButton(searchStatus.label) {
+                                onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDED))
                             }
-                        },
-                        actions = {
-                            IconButton(
-                                modifier = Modifier.padding(end = 8.dp),
+                            GlassIconButton(
                                 onClick = actions.onCleanFile,
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Delete,
+                                    modifier = Modifier.size(28.dp),
+                                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                                     tint = colorScheme.onSurface,
                                     contentDescription = stringResource(R.string.sulog_clean_title),
                                 )
                             }
 
-                            Box {
-                                val showFilterPopup = remember { mutableStateOf(false) }
-                                OverlayListPopup(
-                                    show = showFilterPopup.value,
-                                    popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                    alignment = PopupPositionProvider.Align.TopEnd,
-                                    onDismissRequest = {
-                                        showFilterPopup.value = false
-                                    },
-                                    content = {
-                                        ListPopupColumn {
-                                            SulogEventFilter.entries.forEachIndexed { index, filter ->
-                                                DropdownImpl(
-                                                    text = sulogFilterLabel(filter),
-                                                    isSelected = filter in state.selectedFilters,
-                                                    optionSize = SulogEventFilter.entries.size,
-                                                    onSelectedIndexChange = {
-                                                        actions.onToggleFilter(filter)
-                                                    },
-                                                    index = index,
-                                                )
-                                            }
-                                        }
-                                    },
-                                )
-                                IconButton(
-                                    onClick = { showFilterPopup.value = true },
-                                    holdDownState = showFilterPopup.value,
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Filter,
-                                        tint = colorScheme.onSurface,
-                                        contentDescription = stringResource(R.string.sulog_filter_title),
+                            GlassMenuButton(
+                                icon = MiuixIcons.Symbol.Filter.toImageVector(),
+                                contentDescription = stringResource(R.string.sulog_filter_title),
+                            ) {
+                                SulogEventFilter.entries.forEach { filter ->
+                                    GlassPopupItem(
+                                        text = sulogFilterLabel(filter),
+                                        selected = filter in state.selectedFilters,
+                                        onClick = { actions.onToggleFilter(filter) },
                                     )
                                 }
                             }
-                        },
-                        scrollBehavior = scrollBehavior,
-                        bottomContent = {
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
-                                    .onGloballyPositioned { coordinates ->
-                                        with(density) {
-                                            val newOffsetY = coordinates.positionInWindow().y.toDp()
-                                            if (searchStatus.offsetY != newOffsetY) {
-                                                onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
-                                            }
-                                        }
-                                    }
-                                    .then(
-                                        if (searchStatus.isCollapsed()) {
-                                            Modifier.pointerInput(Unit) {
-                                                detectTapGestures {
-                                                    onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
-                                                }
-                                            }
-                                        } else Modifier,
-                                    ),
-                            ) {
-                                SearchBarFake(searchStatus.label, dynamicTopPadding)
-                            }
                         }
-                    )
-                }
-            }
-        },
-        popupHost = {
-            searchStatus.SearchPager(
-                onSearchStatusChange = ::onSearchStatusChange,
-                defaultResult = {},
-                searchBarTopPadding = dynamicTopPadding,
-            ) {
-                val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical(),
-                ) {
-                    item {
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    sulogEntriesSection(
-                        entries = state.visibleEntries,
-                        errorMessage = state.errorMessage,
-                        onEntryClick = { selectedEntry = it },
-                    )
-                    item {
-                        Spacer(Modifier.height(imeBottomPadding))
-                    }
-                }
-            }
-        },
-        contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
-    ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
-        searchStatus.SearchBox {
+                    },
+                    scrollBehavior = scrollBehavior,
+                    isContentScrolled = overlap.value,
+                    backgroundAlpha = { if (overlap.value) 1f else 0f },
+                )
+            },
+            popupHost = {},
+            contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
+        ) { innerPadding ->
+            val contentPadding = innerPadding.withContentPadding(extraTop = 6.dp)
             PullToRefresh(
+                modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier,
                 isRefreshing = state.isLoading || state.isRefreshing,
                 pullToRefreshState = pullToRefreshState,
                 onRefresh = actions.onRefresh,
                 refreshTexts = refreshTexts,
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    start = innerPadding.calculateStartPadding(layoutDirection),
-                    end = innerPadding.calculateEndPadding(layoutDirection),
-                ),
+                contentPadding = contentPadding,
             ) {
-                val latestVisibleEntries = rememberUpdatedState(state.visibleEntries)
+                val latestBrowseEntries = rememberUpdatedState(state.browseEntries)
                 ScrollToTopOnChange(
                     listState,
-                    state.searchText,
                     state.selectedFilters,
                     state.selectedFilePath,
-                ) { latestVisibleEntries.value }
-                Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        contentPadding = PaddingValues(
-                            top = innerPadding.calculateTopPadding() + 6.dp,
-                            start = innerPadding.calculateStartPadding(layoutDirection),
-                            end = innerPadding.calculateEndPadding(layoutDirection),
-                        ),
-                        overscrollEffect = null,
-                    ) {
-                        item {
-                            SulogStatusSection(state, actions)
-                        }
+                ) { latestBrowseEntries.value }
+                SulogBrowseList(
+                    listState = listState,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .scrollEndHaptic()
+                        .overScrollTopAppBar(scrollBehavior)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = contentPadding,
+                    sulogStatus = state.sulogStatus,
+                    isSulogEnabled = state.isSulogEnabled,
+                    files = state.files,
+                    selectedFilePath = state.selectedFilePath,
+                    entries = state.browseEntries,
+                    errorMessage = state.errorMessage,
+                    onEnableSulog = actions.onEnableSulog,
+                    onSelectFile = actions.onSelectFile,
+                    onEntryClick = { selectedEntry = it },
+                )
+            }
+        }
 
-                        item {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp),
-                            ) {
-                                OverlayDropdownPreference(
-                                    title = stringResource(R.string.sulog_log_files),
-                                    items = fileSelector.items,
-                                    enabled = fileSelector.items.isNotEmpty(),
-                                    selectedIndex = fileSelector.selectedIndex,
-                                    onSelectedIndexChange = { index ->
-                                        state.files.getOrNull(index)?.let { file ->
-                                            actions.onSelectFile(file.path)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-
-                        sulogEntriesSection(
-                            entries = state.visibleEntries,
-                            errorMessage = state.errorMessage,
-                            onEntryClick = { selectedEntry = it },
-                        )
-
-                        item {
-                            Spacer(
-                                Modifier.height(
-                                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                                            WindowInsets.captionBar.asPaddingValues().calculateBottomPadding()
-                                )
-                            )
-                        }
-                    }
+        searchStatus.SearchPager(
+            onSearchStatusChange = ::onSearchStatusChange,
+        ) { searchListState, searchPadding ->
+            LazyColumn(
+                state = searchListState,
+                contentPadding = searchPadding,
+                overscrollEffect = null,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item {
+                    Spacer(Modifier.height(6.dp))
                 }
+                sulogEntriesSection(
+                    entries = state.visibleEntries,
+                    errorMessage = state.errorMessage,
+                    onEntryClick = { selectedEntry = it },
+                )
             }
         }
     }
 }
 
 @Composable
+private fun SulogBrowseList(
+    listState: LazyListState,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    sulogStatus: String,
+    isSulogEnabled: Boolean,
+    files: List<SulogFile>,
+    selectedFilePath: String?,
+    entries: List<SulogEntry>,
+    errorMessage: String?,
+    onEnableSulog: () -> Unit,
+    onSelectFile: (String) -> Unit,
+    onEntryClick: (SulogEntry) -> Unit,
+) {
+    val fileSelector = remember(files, selectedFilePath) { buildSulogFileSelector(files, selectedFilePath) }
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        overscrollEffect = null,
+    ) {
+        item {
+            SulogStatusSection(sulogStatus, isSulogEnabled, onEnableSulog)
+        }
+
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                GlassDropdownPreference(
+                    backdrop = LocalPageBackdrop.current,
+                    title = stringResource(R.string.sulog_log_files),
+                    items = fileSelector.items,
+                    enabled = fileSelector.items.isNotEmpty(),
+                    selectedIndex = fileSelector.selectedIndex,
+                    onSelectedIndexChange = { index ->
+                        files.getOrNull(index)?.let { file -> onSelectFile(file.path) }
+                    },
+                )
+            }
+        }
+
+        sulogEntriesSection(entries, errorMessage, onEntryClick)
+
+        item {
+            Spacer(
+                Modifier.height(
+                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                        WindowInsets.captionBar.asPaddingValues().calculateBottomPadding()
+                )
+            )
+        }
+    }
+}
+
+@Composable
 private fun SulogStatusSection(
-    state: SulogScreenState,
-    actions: SulogActions,
+    sulogStatus: String,
+    isSulogEnabled: Boolean,
+    onEnableSulog: () -> Unit,
 ) {
     // Skip entirely when no banner is shown; an empty Row would still take up
     // its bottom padding above the file selector.
-    val showBanner = when (state.sulogStatus) {
+    val showBanner = when (sulogStatus) {
         "unsupported", "managed", "forced" -> true
-        "supported" -> !state.isSulogEnabled
+        "supported" -> !isSulogEnabled
         else -> false
     }
     if (!showBanner) return
@@ -378,7 +337,7 @@ private fun SulogStatusSection(
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),
     ) {
-        when (state.sulogStatus) {
+        when (sulogStatus) {
             "unsupported" -> {
                 WarningCard(
                     message = stringResource(R.string.sulog_unsupported_title),
@@ -397,13 +356,13 @@ private fun SulogStatusSection(
                 )
             }
 
-            "supported" if !state.isSulogEnabled -> {
+            "supported" -> {
                 WarningCard(
                     message = stringResource(R.string.sulog_disabled_title),
                     action = {
                         TextButton(
                             text = stringResource(R.string.sulog_enable_action),
-                            onClick = actions.onEnableSulog,
+                            onClick = onEnableSulog,
                             minHeight = 28.dp,
                             cornerRadius = 50.dp,
                             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -524,7 +483,7 @@ private fun SulogEntryCard(
                     }
                     .padding(start = 8.dp)
                     .size(width = 10.dp, height = 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
             )
@@ -571,7 +530,8 @@ private fun SulogDetailDialog(
     var lastEntry by remember { mutableStateOf(entry) }
     if (entry != null) lastEntry = entry
     val displayEntry = lastEntry ?: return
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = sulogEntryTitle(displayEntry),
         onDismissRequest = onDismiss,
@@ -589,12 +549,13 @@ private fun SulogDetailDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                TextButton(
+                GlassDialogButton(
                     modifier = Modifier.fillMaxWidth(),
-                    text = stringResource(android.R.string.ok),
                     onClick = onDismiss,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text(stringResource(android.R.string.ok), style = MiuixTheme.textStyles.button)
+                }
             }
         },
     )

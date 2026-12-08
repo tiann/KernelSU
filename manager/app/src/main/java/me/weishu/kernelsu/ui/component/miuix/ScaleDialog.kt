@@ -14,11 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 @Composable
@@ -28,7 +30,8 @@ fun ScaleDialog(
     volumeState: () -> Float,
     onVolumeChange: (Float) -> Unit,
 ) {
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = show,
         title = stringResource(R.string.settings_page_scale),
         summary = "80% - 110%",
@@ -37,7 +40,7 @@ fun ScaleDialog(
             var text by remember(show) {
                 mutableStateOf((volumeState() * 100).toInt().toString())
             }
-            TextField(
+            GlassTextField(
                 modifier = Modifier.padding(bottom = 16.dp),
                 value = text,
                 maxLines = 1,
@@ -60,14 +63,14 @@ fun ScaleDialog(
                 },
             )
             Row(horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(
-                    text = stringResource(android.R.string.cancel),
+                GlassDialogButton(
                     onClick = onDismissRequest,
                     modifier = Modifier.weight(1f),
-                )
+                ) {
+                    Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
                 Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = stringResource(android.R.string.ok),
+                GlassDialogButton(
                     onClick = {
                         val parsed = text.toIntOrNull()
                         val clamped = parsed?.coerceIn(80, 110) ?: (volumeState() * 100).toInt()
@@ -75,8 +78,10 @@ fun ScaleDialog(
                         onDismissRequest()
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text(stringResource(android.R.string.ok), style = MiuixTheme.textStyles.button)
+                }
             }
         }
     )

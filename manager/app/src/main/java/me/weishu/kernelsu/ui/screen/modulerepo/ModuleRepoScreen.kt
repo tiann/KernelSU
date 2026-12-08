@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,9 +27,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
@@ -262,15 +265,64 @@ private suspend fun loadRegistryIcon(url: String): ImageBitmap? {
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ICON_DECODE_PX) sample *= 2
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?.asImageBitmap()
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.also { iconCache.put(url, it) }
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+}
+
+internal class RepoIconLoader(
+    private val scope: CoroutineScope,
+    private val fetchIcon: suspend (String) -> ImageBitmap?,
+) {
+    private val inFlight = HashMap<String, Request>()
+
+    private inner class Request(url: String) {
+        var waiters = 0
+        val result = scope.async(start = CoroutineStart.LAZY) {
+            val bitmap = fetchIcon(url) ?: return@async null
+            synchronized(inFlight) {
+                if (inFlight[url] === this@Request) iconCache.put(url, bitmap)
+                bitmap
+            }
+        }
+    }
+
+    fun cached(url: String): ImageBitmap? = iconCache.get(url)
+
+    suspend fun load(url: String): ImageBitmap? {
+        val request = synchronized(inFlight) {
+            cached(url)?.let { return it }
+            val pending = inFlight[url]?.takeUnless { it.result.isCompleted } ?: Request(url).also {
+                inFlight[url] = it
+            }
+            pending.waiters++
+            pending
+        }
+        try {
+            return request.result.await()
+        } finally {
+            val cancelRequest = synchronized(inFlight) {
+                --request.waiters == 0 && inFlight.remove(url, request)
+            }
+            if (cancelRequest) request.result.cancel()
+        }
+    }
+}
+
+@Composable
+internal fun rememberRepoIconLoader(): RepoIconLoader {
+    // The screen owns shared requests, and each row keeps its request alive while awaiting it.
+    val scope = rememberCoroutineScope()
+    return remember(scope) {
+        RepoIconLoader(scope) { url -> withContext(Dispatchers.IO) { loadRegistryIcon(url) } }
+    }
 }
 
 /** Module icon from the registry (raster formats only); renders nothing until/unless it loads. */
 @Composable
-fun RepoModuleIcon(url: String?, modifier: Modifier = Modifier, size: Dp = 24.dp) {
+internal fun RepoModuleIcon(loader: RepoIconLoader, url: String?, modifier: Modifier = Modifier, size: Dp = 24.dp) {
     if (url == null) return
-    val bitmap by produceState(iconCache.get(url), url) {
-        if (value == null) value = withContext(Dispatchers.IO) { loadRegistryIcon(url) }
+    var bitmap by remember(loader, url) { mutableStateOf(loader.cached(url)) }
+    LaunchedEffect(loader, url) {
+        if (bitmap == null) bitmap = loader.load(url)
     }
     bitmap?.let {
         Image(

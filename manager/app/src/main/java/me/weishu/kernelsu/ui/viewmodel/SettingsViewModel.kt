@@ -231,7 +231,8 @@ class SettingsViewModel(
 
     fun setPagerInterceptionMode(mode: Int) {
         repo.pagerInterceptionMode = mode
-        _uiState.update { it.copy(pagerInterceptionMode = mode.coerceIn(0, 2)) }
+        val savedMode = repo.pagerInterceptionMode
+        _uiState.update { it.copy(pagerInterceptionMode = savedMode) }
     }
 
     fun setEnableBlur(enabled: Boolean) {

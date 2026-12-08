@@ -46,8 +46,8 @@ import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.InstallMobile
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -134,6 +134,7 @@ fun ModuleRepoScreenMaterial(
     val searchListState = rememberLazyListState()
     val refreshTick = remember { mutableIntStateOf(0) }
     val pullToRefreshState = rememberPullToRefreshState()
+    val iconLoader = rememberRepoIconLoader()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val snackbarHostState = remember { SnackbarHostState() }
@@ -203,6 +204,7 @@ fun ModuleRepoScreenMaterial(
                         state.searchStatus.searchText,
                     ) { latestSearchResults.value }
                     RepoModuleList(
+                        iconLoader = iconLoader,
                         modules = state.searchResults,
                         installedVersions = state.installedVersions,
                         listState = searchListState,
@@ -273,6 +275,7 @@ fun ModuleRepoScreenMaterial(
                 },
             ) {
                 RepoModuleList(
+                    iconLoader = iconLoader,
                     modules = state.modules,
                     installedVersions = state.installedVersions,
                     stale = state.stale,
@@ -336,6 +339,7 @@ private fun RepoBadges(
 
 @Composable
 private fun RepoModuleList(
+    iconLoader: RepoIconLoader,
     modules: List<RepoModule>,
     installedVersions: Map<String, Int>,
     listState: LazyListState,
@@ -382,7 +386,7 @@ private fun RepoModuleList(
                 ) {
                     if (module.moduleName.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RepoModuleIcon(module.iconUrl, Modifier.padding(end = 8.dp))
+                            RepoModuleIcon(iconLoader, module.iconUrl, Modifier.padding(end = 8.dp))
                             Text(
                                 text = module.moduleName,
                                 style = MaterialTheme.typography.titleMedium,

@@ -1,9 +1,9 @@
 package me.weishu.kernelsu.ui.screen.settings
 
 import androidx.compose.runtime.Immutable
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.theme.PaletteStyle
 
 @Immutable
 data class SettingsUiState(

@@ -144,9 +144,20 @@ class ModuleViewModel(
         viewModelScope.launch {
             val magiskInstalled = withContext(Dispatchers.IO) { hasMagisk() }
             val isSafeMode = Natives.isSafeMode
+            if (magiskInstalled) {
+                searchJob?.cancel()
+                searchJob = null
+                appliedSearchText = ""
+            }
             _uiState.update {
                 it.copy(
                     magiskInstalled = magiskInstalled,
+                    searchStatus = if (magiskInstalled) it.searchStatus.copy(
+                        searchText = "",
+                        current = SearchStatus.Status.COLLAPSED,
+                        resultStatus = SearchStatus.ResultStatus.DEFAULT,
+                    ) else it.searchStatus,
+                    searchResults = if (magiskInstalled) emptyList() else it.searchResults,
                     isSafeMode = isSafeMode,
                 )
             }
@@ -154,6 +165,7 @@ class ModuleViewModel(
     }
 
     fun updateSearchStatus(status: SearchStatus) {
+        if (_uiState.value.magiskInstalled) return
         val text = status.searchText
         val textChanged = _uiState.value.searchStatus.searchText != text
         val cleared = textChanged && text.isEmpty()

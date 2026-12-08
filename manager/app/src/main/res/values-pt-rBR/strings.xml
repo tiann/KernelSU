@@ -215,7 +215,6 @@
     <string name="settings_pager_gesture_mode">Modo de gesto do paginador</string>
     <string name="settings_pager_gesture_native">Padrão</string>
     <string name="settings_pager_gesture_cross_axis">Eixo cruzado</string>
-    <string name="settings_pager_gesture_ios_like">Estilo iOS</string>
     <string name="settings_module_check_update">Verificar atualizações de módulos</string>
     <string name="home_pr_build_warning">Esta é uma build de depuração de PR. NÃO a use em produção!</string>
     <string name="home_pr_kernel_warning">O kernel foi compilado com suporte a assinatura de PR. Este não é um kernel de produção!</string>

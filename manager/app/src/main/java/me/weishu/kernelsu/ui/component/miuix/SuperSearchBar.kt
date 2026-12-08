@@ -1,80 +1,54 @@
 package me.weishu.kernelsu.ui.component.miuix
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import me.weishu.kernelsu.ui.component.SearchStatus
+import me.weishu.kernelsu.ui.component.bottombar.miuixPageHorizontalInsets
+import me.weishu.kernelsu.ui.component.bottombar.miuixSafeInsets
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
+import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
-import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /** Like `padding(top = …)` but reads [top] in the layout phase, so a frame-rate value relayouts instead of recomposing. */
 internal fun Modifier.deferredTopPadding(top: () -> Dp): Modifier = layout { measurable, constraints ->
@@ -98,253 +72,113 @@ internal fun Modifier.deferredTopPadding(top: () -> Dp): Modifier = layout { mea
     }
 }
 
-// Search Box Composable
-@Composable
-fun SearchStatus.SearchBox(
-    content: @Composable () -> Unit
-) {
-    if (shouldCollapsed()) content()
-}
+private val LocalSearchRouteActive = compositionLocalOf { true }
+internal val LocalSearchTopPadding = compositionLocalOf<() -> Dp> { { 0.dp } }
 
-// Search Pager Composable
 @Composable
-fun SearchStatus.SearchPager(
-    onSearchStatusChange: (SearchStatus) -> Unit,
-    defaultResult: @Composable () -> Unit,
-    expandBar: @Composable (SearchStatus, (SearchStatus) -> Unit, Dp) -> Unit = { searchStatus, onStatusChange, padding ->
-        SearchBar(searchStatus, onStatusChange, padding)
-    },
-    searchBarTopPadding: Dp = 12.dp,
-    result: @Composable () -> Unit
-) {
-    val searchStatus = this
-    val systemBarsPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
-    val topPadding by animateDpAsState(
-        targetValue = if (searchStatus.shouldExpand()) {
-            systemBarsPadding + 5.dp
-        } else {
-            max(searchStatus.offsetY, 0.dp)
-        },
-        animationSpec = tween(300, easing = LinearOutSlowInEasing),
-        label = "SearchPagerTopPadding"
-    ) {
-        onSearchStatusChange(searchStatus.onAnimationComplete())
-    }
-    val surfaceAlpha by animateFloatAsState(
-        if (searchStatus.shouldExpand()) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "SearchPagerSurfaceAlpha"
-    )
-    val surfaceColor = colorScheme.surface
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(5f)
-            .drawBehind { drawRect(surfaceColor.copy(alpha = surfaceAlpha)) }
-            .semantics { onClick { false } }
-            .then(
-                if (!searchStatus.isCollapsed()) {
-                    Modifier
-                        .pointerInput(Unit) {
-                            detectTapGestures { }
-                        }
-                        .draggable(
-                            state = rememberDraggableState { },
-                            orientation = Orientation.Horizontal,
-                        )
-                } else Modifier
-            )
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = topPadding)
-                .then(
-                    if (!searchStatus.isCollapsed()) Modifier.background(colorScheme.surface)
-                    else Modifier
-                ),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!searchStatus.isCollapsed()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(colorScheme.surface)
-                ) {
-                    expandBar(searchStatus, onSearchStatusChange, searchBarTopPadding)
-                }
-            }
-            AnimatedVisibility(
-                visible = searchStatus.isExpand() || searchStatus.isAnimatingExpand(),
-                enter = expandHorizontally() + slideInHorizontally(initialOffsetX = { it }),
-                exit = shrinkHorizontally() + slideOutHorizontally(targetOffsetX = { it })
-            ) {
-                Text(
-                    text = stringResource(android.R.string.cancel),
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.primary,
-                    modifier = Modifier
-                        .padding(start = 4.dp, end = 16.dp, top = searchBarTopPadding, bottom = 6.dp)
-                        .clickable(
-                            interactionSource = null,
-                            enabled = searchStatus.isExpand(),
-                            indication = null
-                        ) {
-                            onSearchStatusChange(
-                                searchStatus.copy(
-                                    searchText = "",
-                                    current = SearchStatus.Status.COLLAPSING
-                                )
-                            )
-                        }
-                )
-                run {
-                    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
-                    NavigationBackHandler(
-                        state = navEventState,
-                        isBackEnabled = true,
-                        onBackCompleted = {
-                            onSearchStatusChange(
-                                searchStatus.copy(
-                                    searchText = "",
-                                    current = SearchStatus.Status.COLLAPSING
-                                )
-                            )
-                        }
-                    )
-                }
-            }
-        }
-        AnimatedVisibility(
-            visible = searchStatus.isExpand(),
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(1f),
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            when (searchStatus.resultStatus) {
-                SearchStatus.ResultStatus.DEFAULT -> defaultResult()
-                SearchStatus.ResultStatus.EMPTY -> {}
-                SearchStatus.ResultStatus.LOAD -> {}
-                SearchStatus.ResultStatus.SHOW -> result()
-            }
-        }
+internal fun GlassSearchRoute(active: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSearchRouteActive provides active) {
+        // Stay above this route's chrome, but inside its navigation transform.
+        GlassSearchHost(content)
     }
 }
 
 @Composable
-fun SearchBar(
-    searchStatus: SearchStatus,
+internal fun SearchStatus.searchPageModifier(): Modifier {
+    val expanded = shouldExpand()
+    val alpha = rememberGlassSearchBarAlpha(expanded)
+    return Modifier.graphicsLayer { this.alpha = alpha.value }
+        .then(
+            if (expanded) Modifier
+                .focusProperties { onEnter = { cancelFocusChange() } }
+                .focusGroup()
+                .clearAndSetSemantics {}
+            else Modifier
+        )
+}
+
+@Composable
+internal fun GlassSearchButton(label: String, onClick: () -> Unit) {
+    GlassIconButton(onClick = onClick) {
+        Icon(
+            imageVector = MiuixIcons.Symbol.Search.toImageVector(),
+            contentDescription = label.ifBlank { stringResource(android.R.string.search_go) },
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+@Composable
+internal fun SearchStatus.SearchPager(
     onSearchStatusChange: (SearchStatus) -> Unit,
-    searchBarTopPadding: Dp = 12.dp,
+    defaultResult: @Composable (LazyListState, PaddingValues) -> Unit = { _, _ -> },
+    result: @Composable (LazyListState, PaddingValues) -> Unit,
 ) {
+    val routeActive = LocalSearchRouteActive.current
+    val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
-    var textFieldValue by remember { mutableStateOf(TextFieldValue(searchStatus.searchText)) }
+    // Keep this with the pager entry so navigating away and back doesn't restart the IME.
+    var initialFocusRequested by rememberSaveable(shouldExpand()) { mutableStateOf(false) }
 
-    LaunchedEffect(searchStatus.searchText) {
-        if (textFieldValue.text != searchStatus.searchText) {
-            textFieldValue = TextFieldValue(searchStatus.searchText)
+    GlassSearchLayer {
+        val status = this@SearchPager
+        val railPadding = LocalSearchTopPadding.current
+        val interactive = status.shouldExpand() && routeActive
+        LaunchedEffect(interactive) {
+            if (interactive && !initialFocusRequested) {
+                initialFocusRequested = focusRequester.requestFocus()
+            }
         }
-    }
-
-    BasicTextField(
-        value = textFieldValue,
-        onValueChange = {
-            textFieldValue = it
-            onSearchStatusChange(searchStatus.copy(searchText = it.text))
-        },
-        singleLine = true,
-        textStyle = TextStyle(
-            fontWeight = FontWeight.Medium,
-            fontSize = 17.sp,
-            color = colorScheme.onSurface
-        ),
-        cursorBrush = SolidColor(colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = searchBarTopPadding, bottom = 6.dp)
-            .heightIn(min = 45.dp)
-            .background(colorScheme.surfaceContainerHigh, CircleShape)
-            .focusRequester(focusRequester),
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.Basic.Search,
-                    contentDescription = "search",
-                    modifier = Modifier
-                        .size(44.dp)
-                        .padding(start = 16.dp, end = 8.dp),
-                    tint = colorScheme.onSurfaceContainerHigh,
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    innerTextField()
+        val overscroll = remember { mutableFloatStateOf(0f) }
+        val reportOverscroll: (Float) -> Unit = remember { { overscroll.floatValue = it } }
+        val safeInsets = miuixSafeInsets()
+        val horizontalInsets = Modifier.windowInsetsPadding(miuixPageHorizontalInsets())
+        val safePadding = safeInsets.asPaddingValues()
+        val searchPadding = remember(safePadding, railPadding) {
+            object : PaddingValues {
+                override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+                override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+                override fun calculateTopPadding() = safePadding.calculateTopPadding() + railPadding() +
+                    GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
+                override fun calculateBottomPadding() = 0.dp
+            }
+        }
+        GlassScreenSearch(
+            expanded = status.shouldExpand(),
+            routeActive = routeActive,
+            query = status.searchText,
+            onQueryChange = {
+                listState.requestScrollToItem(0)
+                onSearchStatusChange(status.copy(searchText = it))
+            },
+            onDismiss = {
+                listState.requestScrollToItem(0)
+                onSearchStatusChange(status.copy(searchText = "", current = SearchStatus.Status.COLLAPSED))
+            },
+            label = status.label.ifBlank { stringResource(android.R.string.search_go) },
+            topInsets = safeInsets.only(WindowInsetsSides.Top),
+            // This layer covers the app chrome; only window obstructions displace results.
+            bottomInsets = safeInsets.union(WindowInsets.ime).only(WindowInsetsSides.Bottom),
+            horizontalInsets = horizontalInsets,
+            searchPadding = searchPadding,
+            searchTopPadding = railPadding,
+            focusRequester = focusRequester,
+            scrollOffset = {
+                when {
+                    listState.layoutInfo.totalItemsCount == 0 -> 0f
+                    listState.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
+                    else -> (listState.firstVisibleItemScrollOffset - overscroll.floatValue).coerceAtLeast(0f)
                 }
-                AnimatedVisibility(
-                    searchStatus.searchText.isNotEmpty(),
-                    enter = fadeIn() + scaleIn(),
-                    exit = fadeOut() + scaleOut(),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Basic.SearchCleanup,
-                        tint = colorScheme.onSurface,
-                        contentDescription = "Clean",
-                        modifier = Modifier
-                            .size(44.dp)
-                            .padding(start = 8.dp, end = 16.dp)
-                            .clickable(
-                                interactionSource = null,
-                                indication = null
-                            ) {
-                                textFieldValue = TextFieldValue("")
-                                onSearchStatusChange(searchStatus.copy(searchText = ""))
-                            },
-                    )
+            },
+            modifier = Modifier.zIndex(5f),
+        ) {
+            Box(Modifier.fillMaxSize().then(horizontalInsets).overScrollVertical(onOffsetChanged = reportOverscroll)) {
+                when (status.resultStatus) {
+                    SearchStatus.ResultStatus.DEFAULT -> defaultResult(listState, searchPadding)
+                    SearchStatus.ResultStatus.EMPTY, SearchStatus.ResultStatus.LOAD -> Unit
+                    SearchStatus.ResultStatus.SHOW -> result(listState, searchPadding)
                 }
             }
         }
-    )
-
-    LaunchedEffect(Unit) {
-        if (searchStatus.isAnimatingExpand()) {
-            focusRequester.requestFocus()
-        }
     }
-}
-
-@Composable
-fun SearchBarFake(
-    label: String,
-    searchBarTopPadding: Dp = 12.dp,
-) {
-    InputField(
-        query = "",
-        onQueryChange = { },
-        label = label,
-        leadingIcon = {
-            Icon(
-                imageVector = MiuixIcons.Basic.Search,
-                contentDescription = "Clean",
-                modifier = Modifier
-                    .size(44.dp)
-                    .padding(start = 16.dp, end = 8.dp),
-                tint = colorScheme.onSurfaceContainerHigh,
-            )
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = searchBarTopPadding, bottom = 6.dp),
-        onSearch = { },
-        enabled = false,
-        expanded = false,
-        onExpandedChange = { }
-    )
 }
