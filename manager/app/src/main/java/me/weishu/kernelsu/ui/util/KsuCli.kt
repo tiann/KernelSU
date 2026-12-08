@@ -644,15 +644,9 @@ fun hasMagisk(): Boolean {
     return result.isSuccess
 }
 
-fun isSepolicyValid(rules: String?): Boolean {
-    if (rules == null) {
-        return true
-    }
+suspend fun isSepolicyValid(rules: String): Boolean = withContext(Dispatchers.IO) {
     val shell = getRootShell()
-    val result =
-        shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").to(ArrayList(), null)
-            .exec()
-    return result.isSuccess
+    shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").exec().isSuccess
 }
 
 fun getSepolicy(pkg: String): String {

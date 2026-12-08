@@ -595,8 +595,7 @@ private fun ModuleShortcutDialog(
                     }
                 }
                 GlassTextField(
-                    value = shortcutState.name,
-                    onValueChange = shortcutState::updateName,
+                    state = shortcutState.nameField,
                     label = stringResource(id = R.string.module_shortcut_name_label)
                 )
                 if (shortcutState.hasExistingShortcut) {

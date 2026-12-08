@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -34,9 +34,7 @@ import me.weishu.kernelsu.toRawFlags
 import me.weishu.kernelsu.toRootProfileFlags
 import me.weishu.kernelsu.ui.component.miuix.SuperEditArrow
 import me.weishu.kernelsu.ui.util.LocalPageBackdrop
-import me.weishu.kernelsu.ui.util.isSepolicyValid
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -52,7 +50,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 @Composable
 fun RootProfileConfigMiuix(
     modifier: Modifier = Modifier,
-    fixedName: Boolean,
     enabled: Boolean = true,
     profile: Natives.Profile,
     onProfileChange: (Natives.Profile) -> Unit,
@@ -60,15 +57,6 @@ fun RootProfileConfigMiuix(
     Column(
         modifier = modifier
     ) {
-        if (!fixedName) {
-            TextField(
-                enabled = enabled,
-                label = stringResource(R.string.profile_name),
-                value = profile.name,
-                onValueChange = { onProfileChange(profile.copy(name = it)) }
-            )
-        }
-
         SuperEditArrow(
             enabled = enabled,
             title = "UID",
@@ -461,26 +449,22 @@ private fun SELinuxPanel(
 ) {
     val showDialog = remember { mutableStateOf(false) }
 
-    var domain by remember(profile.context) { mutableStateOf(profile.context) }
-    var rules by remember(profile.rules) { mutableStateOf(profile.rules) }
-
-    val isDomainValid = remember(domain) {
-        val regex = Regex("^[a-z_]+:[a-z0-9_]+:[a-z0-9_]+(:[a-z0-9_]+)?$")
-        domain.matches(regex)
-    }
-    val isRulesValid = remember(rules) { isSepolicyValid(rules) }
-
+    val domainField = remember(profile.context) { TextFieldState(profile.context) }
+    val rulesField = remember(profile.rules) { TextFieldState(profile.rules) }
     GlassDialog(
         backdrop = LocalPageBackdrop.current,
         show = showDialog.value,
         title = stringResource(R.string.profile_selinux_context),
         onDismissRequest = { showDialog.value = false },
         content = {
+            val domain = domainField.text.toString()
+            val rules = rulesField.text.toString()
+            val isDomainValid = remember(domain) { SELinuxDomainRegex.matches(domain) }
+            val rulesValidity = rememberSepolicyValidity(rules, active = showDialog.value)
             Column(modifier = Modifier.heightIn(max = 500.dp)) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     GlassTextField(
-                        value = domain,
-                        onValueChange = { domain = it },
+                        state = domainField,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
@@ -496,17 +480,16 @@ private fun SELinuxPanel(
                             keyboardType = KeyboardType.Ascii,
                             imeAction = ImeAction.Next
                         ),
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine,
                     )
                     GlassTextField(
-                        value = rules,
-                        onValueChange = { rules = it },
+                        state = rulesField,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
                         label = stringResource(id = R.string.profile_selinux_rules),
                         colors = GlassTextFieldDefaults.textFieldColors(
-                            borderColor = if (isRulesValid) {
+                            borderColor = if (rulesValidity != false) {
                                 colorScheme.primary
                             } else {
                                 Color.Red.copy(alpha = if (isSystemInDarkTheme()) 0.3f else 0.6f)
@@ -515,7 +498,6 @@ private fun SELinuxPanel(
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
                         ),
-                        singleLine = false
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -531,10 +513,12 @@ private fun SELinuxPanel(
                     Spacer(modifier = Modifier.width(20.dp))
                     GlassDialogButton(
                         onClick = {
-                            onSELinuxChange(domain, rules)
-                            showDialog.value = false
+                            if (domain.contentEquals(domainField.text) && rules.contentEquals(rulesField.text)) {
+                                onSELinuxChange(domain, rules)
+                                showDialog.value = false
+                            }
                         },
-                        enabled = isDomainValid && isRulesValid,
+                        enabled = isDomainValid && rulesValidity == true,
                         modifier = Modifier.weight(1f),
                         role = GlassDialogButtonRole.Primary,
                     ) {

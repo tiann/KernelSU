@@ -7,15 +7,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.byValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
-import me.weishu.kernelsu.ui.component.filter.FilterNumber
 import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -26,6 +32,24 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val IntInputTransformation = InputTransformation.byValue { _, input ->
+    val start = if (input.firstOrNull() == '-') 1 else 0
+    val limit = Int.MAX_VALUE.toLong() + start
+    var magnitude = 0L
+    var filtered: StringBuilder? = null
+    for (index in start until input.length) {
+        val digit = input[index] - '0'
+        val next = magnitude * 10 + digit
+        if (digit in 0..9 && next <= limit) {
+            magnitude = next
+            filtered?.append(input[index])
+        } else if (filtered == null) {
+            filtered = StringBuilder().append(input, 0, index)
+        }
+    }
+    filtered ?: input
+}
 
 @Composable
 fun SuperEditArrow(
@@ -40,6 +64,7 @@ fun SuperEditArrow(
     onValueChange: ((Int) -> Unit)? = null
 ) {
     val showDialog = remember { mutableStateOf(false) }
+    var field by remember { mutableStateOf<TextFieldState?>(null) }
 
     ArrowPreference(
         title = title,
@@ -50,21 +75,22 @@ fun SuperEditArrow(
         modifier = modifier,
         insideMargin = insideMargin,
         onClick = {
+            field = TextFieldState(defaultValue.toString())
             showDialog.value = true
         },
         holdDownState = showDialog.value,
         enabled = enabled
     )
 
-    EditDialog(
-        title = title,
-        show = showDialog.value,
-        onDismissRequest = { showDialog.value = false },
-        dialogTextFieldValue = defaultValue,
-        onValueChange = {
-            onValueChange?.invoke(it)
-        }
-    )
+    field?.let {
+        EditDialog(
+            title = title,
+            show = showDialog.value,
+            onDismissRequest = { showDialog.value = false },
+            field = it,
+            onValueChange = { value -> onValueChange?.invoke(value) },
+        )
+    }
 
 }
 
@@ -73,37 +99,31 @@ private fun EditDialog(
     title: String,
     show: Boolean,
     onDismissRequest: () -> Unit,
-    dialogTextFieldValue: Int,
+    field: TextFieldState,
     onValueChange: (Int) -> Unit,
 ) {
-    val filter = remember(dialogTextFieldValue) { FilterNumber(dialogTextFieldValue) }
+    val canConfirm by remember(field) { derivedStateOf { !field.text.contentEquals("-") } }
 
     GlassDialog(
         backdrop = LocalPageBackdrop.current,
         show = show,
         title = title,
-        onDismissRequest = {
-            onDismissRequest()
-            filter.setInputValue(dialogTextFieldValue.toString())
-        },
+        onDismissRequest = onDismissRequest,
         content = {
             GlassTextField(
                 modifier = Modifier.padding(bottom = 16.dp),
-                value = filter.getInputValue(),
-                maxLines = 1,
+                state = field,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                inputTransformation = IntInputTransformation,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                 ),
-                onValueChange = filter.onValueChange()
             )
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 GlassDialogButton(
-                    onClick = {
-                        onDismissRequest()
-                        filter.setInputValue(dialogTextFieldValue.toString())
-                    },
+                    onClick = onDismissRequest,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
@@ -111,17 +131,12 @@ private fun EditDialog(
                 Spacer(Modifier.width(20.dp))
                 GlassDialogButton(
                     onClick = {
+                        val text = field.text.toString()
+                        val value = if (text.isEmpty()) 0 else text.toIntOrNull() ?: return@GlassDialogButton
                         onDismissRequest()
-                        with(filter.getInputValue().text) {
-                            if (isEmpty()) {
-                                onValueChange(0)
-                                filter.setInputValue("0")
-                            } else {
-                                onValueChange(this@with.toInt())
-                            }
-
-                        }
+                        onValueChange(value)
                     },
+                    enabled = canConfirm,
                     modifier = Modifier.weight(1f),
                     role = GlassDialogButtonRole.Primary,
                 ) {

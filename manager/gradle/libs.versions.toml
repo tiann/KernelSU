@@ -17,7 +17,6 @@ jsoup = "1.24.1"
 androidsvg = "1.4"
 webkit = "1.18.0"
 parcelablelist = "2.0.1"
-material3 = "1.5.0-alpha28"
 materialkolor = "6.1.0"
 ndk = "30.0.16248370"
 libsu = "6.0.0"
@@ -49,7 +48,7 @@ androidx-test-runner = { group = "androidx.test", name = "runner", version.ref =
 
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
-androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }

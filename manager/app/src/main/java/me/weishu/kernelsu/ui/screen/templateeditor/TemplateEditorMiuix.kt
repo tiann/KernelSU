@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -133,7 +131,6 @@ fun TemplateEditorScreenMiuix(
                         )
 
                         RootProfileConfig(
-                            fixedName = true,
                             enabled = !state.readOnly,
                             profile = toNativeProfile(state.template),
                             onProfileChange = actions.onProfileChange,
@@ -174,9 +171,11 @@ private fun TopBar(
             ) {
                 val layoutDirection = LocalLayoutDirection.current
                 Icon(
-                    modifier = Modifier.size(28.dp).graphicsLayer {
-                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                    },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer {
+                            if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                        },
                     imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                     contentDescription = null,
                     tint = colorScheme.onSurface
@@ -224,14 +223,10 @@ private fun TextEdit(
     enabled: Boolean = true,
     onValueChange: (String) -> Unit = {}
 ) {
-    val editText = remember(text) { mutableStateOf(text) }
     EditText(
         title = label.uppercase(),
-        value = editText.value,
-        onValueChange = { newText ->
-            editText.value = newText
-            onValueChange(newText)
-        },
+        value = text,
+        onValueChange = onValueChange,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Ascii,
         ),

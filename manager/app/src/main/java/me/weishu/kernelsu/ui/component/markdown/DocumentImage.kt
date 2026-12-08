@@ -867,6 +867,7 @@ private class DocumentSvgCanvas(bitmap: Bitmap, features: SvgFeatures) : Canvas(
     }
 
     @Suppress("DEPRECATION")
+    @Deprecated("Required by AndroidSVG's legacy Canvas calls")
     override fun saveLayer(bounds: RectF?, paint: Paint?, saveFlags: Int): Int {
         checkBudget(layer = true)
         return super.saveLayer(bounds, paint, saveFlags)
@@ -885,6 +886,7 @@ private class DocumentSvgCanvas(bitmap: Bitmap, features: SvgFeatures) : Canvas(
     }
 
     @Suppress("DEPRECATION")
+    @Deprecated("Required by AndroidSVG's legacy Canvas calls")
     override fun saveLayerAlpha(bounds: RectF?, alpha: Int, saveFlags: Int): Int {
         checkBudget(layer = true)
         return super.saveLayerAlpha(bounds, alpha, saveFlags)

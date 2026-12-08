@@ -92,12 +92,10 @@ class RegistryClient(
             if (modules.buildId == index.buildId) {
                 val catalog = RegistryCatalog(index, modules.modules, fromCache = false)
                 current = catalog
-                runCatching {
-                    cache.write(
-                        CATALOG_KEY,
-                        RegistryParser.DEFAULT_JSON.encodeToString(CachedCatalog.serializer(), CachedCatalog(indexText, modulesText))
-                    )
-                }
+                writeCache(
+                    CATALOG_KEY,
+                    RegistryParser.DEFAULT_JSON.encodeToString(CachedCatalog.serializer(), CachedCatalog(indexText, modulesText)),
+                )
                 return catalog
             }
             lastError = BuildMismatchException("index ${index.buildId} != modules ${modules.buildId}")
@@ -187,7 +185,7 @@ class RegistryClient(
         val key = "readme-${detail.id}"
         return try {
             val html = fetcher.fetch(resolve(path))
-            runCatching { cache.write(key, detail.buildId + "\n" + html) }
+            writeCache(key, detail.buildId + "\n" + html)
             Readme(html)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -198,8 +196,14 @@ class RegistryClient(
         }
     }
 
-    private fun writeDetail(id: String, text: String) {
-        runCatching { cache.write("detail-$id", text) }
+    private fun writeDetail(id: String, text: String) = writeCache("detail-$id", text)
+
+    private fun writeCache(key: String, text: String) {
+        try {
+            cache.write(key, text)
+        } catch (_: IOException) {
+            // A disk write failure does not invalidate the fresh network response.
+        }
     }
 
     private fun readCachedDetail(id: String): ApiModuleDetail? = runCatching {
