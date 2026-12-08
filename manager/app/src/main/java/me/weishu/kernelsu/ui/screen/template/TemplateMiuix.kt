@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -61,9 +58,12 @@ import me.weishu.kernelsu.data.model.TemplateInfo
 import me.weishu.kernelsu.ui.component.miuix.GlassMenuButton
 import me.weishu.kernelsu.ui.component.miuix.GlassMenuItem
 import me.weishu.kernelsu.ui.theme.LocalEnableBlur
+import me.weishu.kernelsu.ui.util.horizontalOnly
 import me.weishu.kernelsu.ui.util.overScrollTopAppBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import me.weishu.kernelsu.ui.util.shouldShowSplitPane
+import me.weishu.kernelsu.ui.util.verticalOnly
+import me.weishu.kernelsu.ui.util.withContentPadding
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -185,18 +185,15 @@ fun AppProfileTemplateScreenMiuix(
             stringResource(R.string.refresh_refresh),
             stringResource(R.string.refresh_complete),
         )
-        val layoutDirection = LocalLayoutDirection.current
+        val verticalPadding = innerPadding.verticalOnly()
         PullToRefresh(
-            modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier,
+            modifier = (if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .padding(innerPadding.horizontalOnly()),
             isRefreshing = state.isRefreshing,
             pullToRefreshState = pullToRefreshState,
             onRefresh = { actions.onRefresh(true) },
             refreshTexts = refreshTexts,
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 12.dp,
-                start = innerPadding.calculateStartPadding(layoutDirection),
-                end = innerPadding.calculateEndPadding(layoutDirection)
-            ),
+            contentPadding = verticalPadding.withContentPadding(extraTop = 12.dp),
         ) {
             Box {
                 LazyColumn(
@@ -207,7 +204,7 @@ fun AppProfileTemplateScreenMiuix(
                         .nestedScroll(nestedScrollConnection)
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .padding(horizontal = 12.dp),
-                    contentPadding = innerPadding,
+                    contentPadding = verticalPadding,
                     overscrollEffect = null
                 ) {
                     item {
@@ -229,15 +226,10 @@ fun AppProfileTemplateScreenMiuix(
                     }
                 }
                 if (state.templateList.isEmpty() && !state.isRefreshing) {
-                    val layoutDirection = LocalLayoutDirection.current
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .padding(
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection),
-                                bottom = innerPadding.calculateBottomPadding(),
-                            ),
+                            .padding(bottom = verticalPadding.calculateBottomPadding()),
                         contentAlignment = Alignment.Center
                     ) {
                         if (state.offline) {
