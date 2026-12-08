@@ -38,19 +38,52 @@ import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 
 internal val LocalRailTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
 internal val LocalRailCenterObstructionStart = compositionLocalOf<() -> Dp> { { Dp.Unspecified } }
-private val LocalRailInsets = compositionLocalOf { WindowInsets(0) }
+private val LocalRailInsets = compositionLocalOf<RailInsets?> { null }
 
 @Composable
 internal fun miuixSafeInsets(): WindowInsets =
     WindowInsets.systemBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout)
 
 @Composable
-internal fun miuixPageHorizontalInsets(): WindowInsets =
-    miuixSafeInsets().only(WindowInsetsSides.Horizontal).add(LocalRailInsets.current)
+internal fun miuixPageHorizontalInsets(): WindowInsets {
+    val safeInsets = miuixSafeInsets().only(WindowInsetsSides.Horizontal)
+    return LocalRailInsets.current?.let { safeInsets.add(it) } ?: safeInsets
+}
 
 @Composable
 internal fun Modifier.miuixPageTopBarInsets(): Modifier = windowInsetsPadding(miuixPageHorizontalInsets())
     .windowInsetsPadding(miuixSafeInsets().only(WindowInsetsSides.Top))
+
+@Composable
+internal fun WithMiuixPageRailInsets(freeze: () -> Boolean, content: @Composable () -> Unit) {
+    val railInsets = LocalRailInsets.current
+    if (railInsets == null) {
+        content()
+        return
+    }
+
+    val pageInsets = remember(railInsets, freeze) { railInsets.freezeWhile(freeze) }
+    CompositionLocalProvider(LocalRailInsets provides pageInsets, content = content)
+}
+
+private class RailInsets(private val start: () -> Dp) : WindowInsets {
+    // Cached in dp so density and layout direction still apply to frozen pages.
+    fun freezeWhile(freeze: () -> Boolean): RailInsets {
+        var lastStart = Dp.Unspecified
+        return RailInsets {
+            if (freeze() && lastStart != Dp.Unspecified) lastStart else start().also { lastStart = it }
+        }
+    }
+
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int =
+        if (layoutDirection == LayoutDirection.Ltr) with(density) { start().roundToPx() } else 0
+
+    override fun getRight(density: Density, layoutDirection: LayoutDirection): Int =
+        if (layoutDirection == LayoutDirection.Rtl) with(density) { start().roundToPx() } else 0
+
+    override fun getTop(density: Density) = 0
+    override fun getBottom(density: Density) = 0
+}
 
 @Composable
 internal fun rememberMiuixNavigationRailState(): GlassNavigationRailState {
@@ -78,20 +111,7 @@ internal fun NavigationRailMiuix(
     }
     val backdrop = rememberBlurBackdrop(LocalEnableBlur.current)
     val railInsets = remember(state) {
-        object : WindowInsets {
-            private fun width(density: Density): Int = with(density) {
-                ((GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * state.progress).roundToPx()
-            }
-
-            override fun getLeft(density: Density, layoutDirection: LayoutDirection) =
-                if (layoutDirection == LayoutDirection.Ltr) width(density) else 0
-
-            override fun getRight(density: Density, layoutDirection: LayoutDirection) =
-                if (layoutDirection == LayoutDirection.Rtl) width(density) else 0
-
-            override fun getTop(density: Density) = 0
-            override fun getBottom(density: Density) = 0
-        }
+        RailInsets { (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * state.progress }
     }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
