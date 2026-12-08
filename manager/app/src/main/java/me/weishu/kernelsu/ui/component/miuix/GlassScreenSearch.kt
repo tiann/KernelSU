@@ -104,6 +104,7 @@ internal fun GlassScreenSearch(
     query: String,
     onQueryChange: (String) -> Unit,
     onDismiss: () -> Unit,
+    onExitFinished: () -> Unit,
     label: String,
     topInsets: WindowInsets,
     bottomInsets: WindowInsets,
@@ -121,7 +122,10 @@ internal fun GlassScreenSearch(
         label = "screenSearchProgress",
     ) { if (it) 1f else 0f }
     val active by remember(progress) { derivedStateOf { progress.value > 1f / 255f } }
-    if (!expanded && !active) return
+    if (!expanded && !active) {
+        LaunchedEffect(Unit) { onExitFinished() }
+        return
+    }
 
     val input = remember { TextFieldState(query, TextRange(query.length)) }
     val currentQuery by rememberUpdatedState(query)
@@ -137,8 +141,6 @@ internal fun GlassScreenSearch(
             snapshotFlow { input.text.toString() }.collect { text ->
                 if (text != currentQuery) updateQuery(text)
             }
-        } else {
-            input.clearText()
         }
     }
     NavigationBackHandler(

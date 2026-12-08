@@ -119,6 +119,7 @@ internal fun SearchStatus.SearchPager(
     val focusRequester = remember { FocusRequester() }
     // Keep this with the pager entry so navigating away and back doesn't restart the IME.
     var initialFocusRequested by rememberSaveable(shouldExpand()) { mutableStateOf(false) }
+    var resetAfterExit by remember { mutableStateOf(false) }
 
     GlassSearchLayer {
         val status = this@SearchPager
@@ -152,8 +153,17 @@ internal fun SearchStatus.SearchPager(
                 onSearchStatusChange(status.copy(searchText = it))
             },
             onDismiss = {
-                listState.requestScrollToItem(0)
-                onSearchStatusChange(status.copy(searchText = "", current = SearchStatus.Status.COLLAPSED))
+                resetAfterExit = true
+                onSearchStatusChange(status.copy(current = SearchStatus.Status.COLLAPSED))
+            },
+            onExitFinished = {
+                if (resetAfterExit) {
+                    resetAfterExit = false
+                    listState.requestScrollToItem(0)
+                    if (status.searchText.isNotEmpty()) {
+                        onSearchStatusChange(status.copy(searchText = ""))
+                    }
+                }
             },
             label = status.label.ifBlank { stringResource(android.R.string.search_go) },
             topInsets = safeInsets.only(WindowInsetsSides.Top),
