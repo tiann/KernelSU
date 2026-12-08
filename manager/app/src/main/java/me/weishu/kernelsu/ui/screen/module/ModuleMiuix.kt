@@ -89,6 +89,7 @@ import me.weishu.kernelsu.data.repository.isSoftRebootPreferred
 import me.weishu.kernelsu.ui.component.ObserveAsEvents
 import me.weishu.kernelsu.ui.component.ScrollToTopOnChange
 import me.weishu.kernelsu.ui.component.SearchStatus
+import me.weishu.kernelsu.ui.component.bottombar.LocalRailCenterObstructionStart
 import me.weishu.kernelsu.ui.component.bottombar.LocalRailTitleAlpha
 import me.weishu.kernelsu.ui.component.bottombar.miuixPageHorizontalInsets
 import me.weishu.kernelsu.ui.component.bottombar.miuixPageTopBarInsets
@@ -253,6 +254,7 @@ fun ModulePagerMiuix(
                     defaultWindowInsetsPadding = false,
                     expandable = !shouldShowSplitPane(),
                     titleAlpha = LocalRailTitleAlpha.current,
+                    centerObstructionStart = LocalRailCenterObstructionStart.current(),
                     backdrop = backdrop,
                     progressiveBlur = true,
                     title = stringResource(R.string.module),

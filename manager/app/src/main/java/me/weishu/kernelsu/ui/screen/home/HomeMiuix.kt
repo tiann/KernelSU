@@ -46,6 +46,7 @@ import me.weishu.kernelsu.KernelVersion
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.WarningLevel
+import me.weishu.kernelsu.ui.component.bottombar.LocalRailCenterObstructionStart
 import me.weishu.kernelsu.ui.component.bottombar.LocalRailTitleAlpha
 import me.weishu.kernelsu.ui.component.bottombar.miuixPageHorizontalInsets
 import me.weishu.kernelsu.ui.component.bottombar.miuixPageTopBarInsets
@@ -230,6 +231,7 @@ private fun TopBar(
     GlassTopAppBar(
         expandable = !shouldShowSplitPane(),
         titleAlpha = LocalRailTitleAlpha.current,
+        centerObstructionStart = LocalRailCenterObstructionStart.current(),
         contentModifier = Modifier.miuixPageTopBarInsets(),
         defaultWindowInsetsPadding = false,
         backdrop = backdrop,

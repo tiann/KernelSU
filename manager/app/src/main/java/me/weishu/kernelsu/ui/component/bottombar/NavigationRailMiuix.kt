@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -20,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 
 internal val LocalRailTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
+internal val LocalRailCenterObstructionStart = compositionLocalOf<() -> Dp> { { Dp.Unspecified } }
 private val LocalRailInsets = compositionLocalOf { WindowInsets(0) }
 
 @Composable
@@ -69,6 +70,9 @@ internal fun NavigationRailMiuix(
 ) {
     val mainState = LocalMainPagerState.current
     val titleAlpha: () -> Float = remember(state) { { state.progress } }
+    val centerObstructionStart: () -> Dp = remember(state) {
+        { if (!state.expanded && state.collapsedWidth > 0.dp) state.collapsedStart else Dp.Unspecified }
+    }
     val searchTopPadding = remember(state) {
         { (GlassNavigationRailDefaults.CollapsedTop + GlassNavigationRailDefaults.CollapsedHeight + 4.dp) * (1f - state.progress) }
     }
@@ -93,6 +97,7 @@ internal fun NavigationRailMiuix(
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
             CompositionLocalProvider(
                 LocalRailTitleAlpha provides titleAlpha,
+                LocalRailCenterObstructionStart provides centerObstructionStart,
                 LocalRailInsets provides railInsets,
                 LocalSearchTopPadding provides searchTopPadding,
             ) {
@@ -110,8 +115,8 @@ internal fun NavigationRailMiuix(
             selectedIndex = mainState.selectedPage,
             onSelect = { mainState.animateToPage(it) },
             backdrop = backdrop,
-            // rc05 reserves 81 dp per side; leave at least 160 dp for the three top-bar actions.
-            modifier = Modifier.padding(end = 80.dp),
+            modifier = Modifier.windowInsetsPadding(miuixSafeInsets()),
+            defaultWindowInsetsPadding = false,
             state = state,
             expandContentDescription = stringResource(R.string.nav_rail_expand),
             collapseContentDescription = stringResource(R.string.nav_rail_collapse),

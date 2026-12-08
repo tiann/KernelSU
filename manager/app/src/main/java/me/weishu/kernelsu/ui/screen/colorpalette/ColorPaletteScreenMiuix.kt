@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -47,11 +47,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
+import me.weishu.kernelsu.ui.component.bottombar.BottomBarDestination
 import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.miuix.ScaleDialog
 import me.weishu.kernelsu.ui.theme.ColorMode
@@ -76,14 +79,18 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.SidebarExpand
+import top.yukonga.miuix.kmp.icon.symbol.TopNavigation
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.roundToInt
@@ -422,7 +429,8 @@ private fun ThemePreviewCardMiuix(
     val screenHeight = configuration.screenHeightDp.toFloat()
     val screenRatio = screenWidth / screenHeight
     val useRail = useNavigationRail(enableFloatingBottomBar)
-    val blurBottomBar = if (enableFloatingBottomBar) enableFloatingBottomBarBlur else enableBlur
+    val railExpanded = useRail && remember { SettingsRepositoryImpl().navigationRailExpanded }
+    val railCollapsed = useRail && !railExpanded
 
     val colors = colorScheme
     val monet = ColorMode.fromValue(LocalColorMode.current).isMonet
@@ -438,6 +446,8 @@ private fun ThemePreviewCardMiuix(
     val iconColor = colors.primary
     val navSelectedColor = colors.onSurfaceContainer
     val navUnselectedColor = navSelectedColor.copy(alpha = 0.5f)
+    val railSurface = if (enableBlur) navBarColor.copy(alpha = 0.72f) else navBarColor
+    val railOutline = textColor.copy(alpha = 0.1f)
 
     Box(
         modifier = Modifier
@@ -455,18 +465,20 @@ private fun ThemePreviewCardMiuix(
         ) {
             val content = @Composable {
                 Column {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .height(if (useRail) 36.dp else 48.dp)
                             .fillMaxWidth()
                             .padding(start = 12.dp, top = if (useRail) 12.dp else 24.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            fontSize = 12.sp,
-                            color = textColor
-                        )
+                        if (!railCollapsed) {
+                            Text(
+                                text = stringResource(id = R.string.app_name),
+                                fontSize = 12.sp,
+                                color = textColor,
+                            )
+                        }
                     }
 
                     Box(
@@ -512,62 +524,115 @@ private fun ThemePreviewCardMiuix(
                 }
             }
 
-            if (useRail) {
-                Row {
+            if (railExpanded) {
+                Row(Modifier.fillMaxSize()) {
+                    val shape = RoundedCornerShape(10.dp)
                     Column(
                         modifier = Modifier
+                            .padding(start = 6.dp, top = 6.dp, bottom = 6.dp)
+                            .fillMaxWidth(0.30f)
                             .fillMaxHeight()
-                            .width(30.dp)
-                            .background(navBarColor),
-                        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .clip(shape)
+                            .background(railSurface)
+                            .border(0.5.dp, railOutline, shape)
+                            .padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        repeat(4) {
-                            Box(
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.TopNavigation.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).size(10.dp),
+                            tint = navSelectedColor,
+                        )
+                        BottomBarDestination.entries.forEach { destination ->
+                            val selected = destination == BottomBarDestination.Home
+                            Row(
                                 modifier = Modifier
-                                    .size(13.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (it == 0) navSelectedColor else navUnselectedColor)
-                            )
+                                    .fillMaxWidth()
+                                    .background(if (selected) railOutline else Color.Transparent, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(destination.icon, null, Modifier.size(9.dp), tint = navSelectedColor)
+                                Box(
+                                    Modifier.size(if (destination == BottomBarDestination.SuperUser) 18.dp else 12.dp, 2.dp)
+                                        .background(navUnselectedColor, RoundedCornerShape(1.dp)),
+                                )
+                            }
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(0.5.dp)
-                            .background(textColor.copy(alpha = 0.1f))
-                    )
                     Box(modifier = Modifier.weight(1f)) { content() }
                 }
             } else {
                 content()
             }
 
+            if (railCollapsed) {
+                val shape = RoundedCornerShape(50)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp)
+                        .height(22.dp)
+                        .clip(shape)
+                        .background(railSurface)
+                        .border(0.5.dp, railOutline, shape)
+                        .padding(horizontal = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(MiuixIcons.Symbol.SidebarExpand.toImageVector(), null, Modifier.size(10.dp), tint = navSelectedColor)
+                    BottomBarDestination.entries.forEach { destination ->
+                        val selected = destination == BottomBarDestination.Home
+                        Box(
+                            modifier = Modifier
+                                .background(if (selected) railOutline else Color.Transparent, shape)
+                                .padding(horizontal = 4.dp, vertical = 5.dp)
+                                .size(if (destination == BottomBarDestination.SuperUser) 18.dp else 12.dp, 2.dp)
+                                .background(if (selected) navSelectedColor else navUnselectedColor, RoundedCornerShape(1.dp)),
+                        )
+                    }
+                }
+            }
+
             if (!useRail) {
-                Box(
+                val shape = RoundedCornerShape(50)
+                val indicatorColor = if (enableFloatingBottomBar) railOutline else GlassNavigationBarDefaults.indicatorColor()
+                val surface = when {
+                    !enableFloatingBottomBar -> railSurface
+                    enableFloatingBottomBarBlur -> navBarColor.copy(alpha = 0.72f)
+                    else -> navBarColor
+                }
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp),
+                        .padding(horizontal = if (enableFloatingBottomBar) 9.dp else 6.dp, vertical = 8.dp)
+                        .widthIn(max = 200.dp)
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(surface)
+                        .border(0.5.dp, railOutline, shape)
+                        .padding(2.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (blurBottomBar) navBarColor.copy(alpha = 0.72f)
-                                else navBarColor
-                            )
-                            .border(0.5.dp, textColor.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        repeat(4) {
-                            Box(
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (it == 0) iconColor else textColor)
+                    BottomBarDestination.entries.forEach { destination ->
+                        val selected = destination == BottomBarDestination.Home
+                        val tint = if (selected && (enableFloatingBottomBar || isDynamicColor)) iconColor else colors.onBackground
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (selected) Modifier.background(indicatorColor, shape) else Modifier)
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(destination.icon, null, Modifier.size(13.dp), tint = tint)
+                            Text(
+                                text = stringResource(destination.label),
+                                color = tint,
+                                fontSize = 6.sp,
+                                lineHeight = 8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
