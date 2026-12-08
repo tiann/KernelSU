@@ -437,11 +437,11 @@ private fun ThemePreviewCardMiuix(
     val bgColor = if (monet) colors.background else colors.surface
     val textColor = if (monet) colors.onSurface else colors.onBackground
     val accentCardColor = when {
-        monet -> colors.secondaryContainer
+        isDynamicColor -> colors.secondaryContainerVariant
         isInDarkTheme() -> Color(0xFF1A3825)
         else -> Color(0xFFDFFAE4)
     }
-    val cardColor = if (monet) colors.surfaceContainerHighest else colors.surfaceVariant
+    val cardColor = if (monet) colors.surfaceContainer else colors.surfaceVariant
     val navBarColor = if (monet) colors.surfaceContainer else colors.surface
     val iconColor = colors.primary
     val navSelectedColor = colors.onSurfaceContainer

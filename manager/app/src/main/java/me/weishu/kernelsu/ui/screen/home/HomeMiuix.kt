@@ -61,6 +61,7 @@ import me.weishu.kernelsu.ui.util.overScrollTopAppBar
 import me.weishu.kernelsu.ui.util.rememberBlurBackdrop
 import me.weishu.kernelsu.ui.util.shouldShowSplitPane
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -277,10 +278,11 @@ private fun StatusCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.defaultColors(
                             color = when {
-                                isDynamicColor -> colorScheme.secondaryContainer
+                                isDynamicColor -> colorScheme.secondaryContainerVariant
                                 isInDarkTheme() -> Color(0xFF1A3825)
                                 else -> Color(0xFFDFFAE4)
-                            }
+                            },
+                            contentColor = if (isDynamicColor) colorScheme.onSecondaryContainerVariant else colorScheme.onSurfaceContainer,
                         ),
                         onClick = {
                             if (!state.isLateLoadMode) {
@@ -411,6 +413,11 @@ private fun StatusCard(
 
             else -> {
                 Card(
+                    colors = if (isDynamicColor) {
+                        CardDefaults.defaultColors(colorScheme.errorContainer, colorScheme.onErrorContainer)
+                    } else {
+                        CardDefaults.defaultColors()
+                    },
                     onClick = {
                         if (!state.isLateLoadMode) {
                             actions.onInstallClick()
@@ -421,13 +428,15 @@ private fun StatusCard(
                 ) {
                     BasicComponent(
                         title = stringResource(R.string.home_unsupported),
+                        titleColor = if (isDynamicColor) BasicComponentDefaults.titleColor(colorScheme.onErrorContainer) else BasicComponentDefaults.titleColor(),
                         summary = stringResource(R.string.home_unsupported_reason),
+                        summaryColor = if (isDynamicColor) BasicComponentDefaults.summaryColor(colorScheme.onErrorContainer) else BasicComponentDefaults.summaryColor(),
                         startAction = {
                             Icon(
                                 Icons.Rounded.ErrorOutline,
                                 stringResource(R.string.home_unsupported),
                                 modifier = Modifier.padding(end = 16.dp),
-                                tint = colorScheme.onBackground,
+                                tint = if (isDynamicColor) colorScheme.error else colorScheme.onBackground,
                             )
                         }
                     )
