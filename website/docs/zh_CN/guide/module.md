@@ -78,6 +78,7 @@ KernelSU 模块就是一个放置在 `/data/adb/modules` 内且满足如下结�
 │   ├── post-mount.sh       <--- 这个脚本将会在 post-mount 模式下运行
 │   ├── service.sh          <--- 这个脚本将会在 late_start 服务模式下运行
 │   ├── boot-completed.sh   <--- 这个脚本将会在 Android 系统启动完毕后以服务模式运行
+│   ├── emulated-soft-reboot.sh <--- 这个脚本将会在软重启时运行
 |   ├── uninstall.sh        <--- 这个脚本将会在模块被卸载时运行
 │   ├── system.prop         <--- 这个文件中指定的属性将会在系统启动时通过 resetprop 更改
 │   ├── sepolicy.rule       <--- 这个文件中的 SELinux 策略将会在系统启动时加载
@@ -551,6 +552,30 @@ start user apps (autostart)
 ```
 
 如果你对 Android 的 init 语言感兴趣，推荐阅读[文档](https://android.googlesource.com/platform/system/core/+/master/init/README.md)。
+
+## 软重启 {#soft-reboot}
+
+KernelSU 支持模拟软重启（在管理器中选择**软重启**，或运行 `ksud soft-reboot`），无需重启内核即可重启 Android 用户空间并重新执行用户空间启动阶段。软重启会应用待生效的模块安装、更新、卸载与启用/禁用变更，在完整重启会导致内核模块失效的 [late-load 模式](#late-load-mode)下同样适用。
+
+```txt
+ksud soft-reboot:
+  1. 将 sys.boot_completed 重置为 0
+  2. 执行 emulated-soft-reboot 阶段（阻塞，最多 5 秒）
+  3. 停止 Android 用户空间服务 (stop) 并等待其退出
+  4. 执行 post-fs-data 阶段（模块更新/卸载、sepolicy.rule、
+     post-fs-data.sh、system.prop、metamount.sh、post-mount.sh）
+  5. 启动 Android 用户空间服务 (start)
+  6. 执行 service 阶段（非阻塞）
+  7. 等待 sys.boot_completed 并执行 boot-completed 阶段（非阻塞）
+```
+
+由于 init 并未重启，`preinit` 和 `initrc` 注入在软重启期间不会重新执行（相关改动仍需下次完整重启生效）；此前已加载的 `sepolicy.rule` 规则也会保留在内核中，新规则仅在此基础上追加。
+
+### emulated-soft-reboot.sh
+
+模块可以提供 `emulated-soft-reboot.sh` 脚本，用于在停止用户空间服务及重新执行 `post-fs-data` 之前完成清理工作（如停止守护进程或释放资源）。通用脚本也可以放置在 `/data/adb/emulated-soft-reboot.d/` 目录下（需设置可执行权限）。
+
+脚本的运行方式与常规启动脚本一致：在全局 mount 命名空间中以 BusyBox `ash` 独立模式执行，按 `emulated-soft-reboot.d/` -> 元模块 -> 已启用常规模块的顺序运行。整个阶段共享 5 秒等待超时；超时后 `ksud` 会停止等待并继续后续流程，不会杀掉仍在运行的脚本。
 
 ## Late-load 模式 {#late-load-mode}
 

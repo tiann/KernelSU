@@ -148,6 +148,7 @@ meta-example/
 ├── post-fs-data.sh          (post-fs-data stage script)
 ├── service.sh               (late_start service script)
 ├── boot-completed.sh        (boot completed script)
+├── emulated-soft-reboot.sh  (soft reboot script)
 ├── uninstall.sh             (metamodule's own uninstallation script)
 └── [any additional files]
 ```
@@ -305,9 +306,10 @@ boot-completed stage:
 **Key points:**
 
 - `metamount.sh` runs **AFTER** all post-fs-data scripts (both metamodule and regular modules)
-- Metamodule lifecycle scripts (`post-fs-data.sh`, `service.sh`, `boot-completed.sh`) always run before regular module scripts
+- Metamodule lifecycle scripts (`post-fs-data.sh`, `service.sh`, `boot-completed.sh`, `emulated-soft-reboot.sh`) always run before regular module scripts
 - Common scripts in `.d` directories run before metamodule scripts
 - The `post-mount` stage runs after mounting is complete
+- During a [soft reboot](module.md#soft-reboot), the `emulated-soft-reboot` stage runs before userspace services are stopped and before `post-fs-data` and `metamount.sh` run again
 
 ### Symlink Mechanism
 

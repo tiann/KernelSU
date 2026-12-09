@@ -27,3 +27,4 @@
 6. KernelSU 不支持 `.replace` 文件；但 KernelSU 支持 `REPLACE` 和 `REMOVE` 变量。
 7. KernelSU 新增了一种脚本 `boot-completed.sh`，以便在 Android 系统启动后运行某些任务。
 8. KernelSU 新增了一种脚本 `post-mount.sh`，以便在模块挂载完成后运行某些任务。
+9. KernelSU 新增了一种脚本 `emulated-soft-reboot.sh`，以便在[软重启](module.md#soft-reboot)停止用户空间服务前运行某些任务。
