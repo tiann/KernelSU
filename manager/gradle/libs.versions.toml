@@ -14,7 +14,6 @@ navigationevent = "1.2.0"
 commonmark = "0.33.0"
 syntaxmp = "0.3.0"
 jsoup = "1.24.1"
-androidsvg = "1.4"
 webkit = "1.18.0"
 parcelablelist = "2.0.1"
 materialkolor = "6.1.0"
@@ -81,7 +80,6 @@ commonmark-ext-autolink = { module = "org.commonmark:commonmark-ext-autolink", v
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 syntaxmp-tokenizer = { module = "com.gallatinapps.syntaxmp:syntaxmp-tokenizer", version.ref = "syntaxmp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
-androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 
 lsposed-cxx = { module = "org.lsposed.libcxx:libcxx", version.ref = "ndk" }
 

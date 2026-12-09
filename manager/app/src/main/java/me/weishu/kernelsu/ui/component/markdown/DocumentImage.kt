@@ -1,15 +1,10 @@
 package me.weishu.kernelsu.ui.component.markdown
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.ImageDecoder
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
-import android.util.Xml
 import android.view.View
 import android.widget.ImageView
 import androidx.compose.foundation.Image
@@ -49,8 +44,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.caverock.androidsvg.SVG
-import com.caverock.androidsvg.SVGParseException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -60,14 +53,14 @@ import me.weishu.kernelsu.data.registry.RegistryUrls
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
+import me.weishu.kernelsu.ui.component.svg.SvgInput
+import me.weishu.kernelsu.ui.component.svg.renderSvg
 import me.weishu.kernelsu.ui.theme.isInDarkTheme
 import me.weishu.kernelsu.ui.util.readBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.jsoup.nodes.Element
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserException
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.IOException
 import java.net.URI
@@ -724,20 +717,6 @@ private fun decodeDocumentRaster(bytes: ByteArray, expectedMime: String?): Docum
     }
 }
 
-private const val SVG_NAMESPACE = "http://www.w3.org/2000/svg"
-private const val XLINK_NAMESPACE = "http://www.w3.org/1999/xlink"
-private const val MAX_SVG_ELEMENTS = 2_048
-private const val MAX_SVG_DEPTH = 24
-private const val MAX_SVG_REFERENCE_DEPTH = 48
-private const val MAX_SVG_EXPANSION = 16_384
-private val svgElements = setOf(
-    "svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
-    "text", "tspan", "linearGradient", "radialGradient", "stop", "clipPath", "mask", "metadata", "symbol", "use", "pattern",
-    "filter", "feGaussianBlur", "feOffset", "feMerge", "feMergeNode", "feColorMatrix", "feBlend", "feFlood",
-    "feComposite", "feDropShadow",
-)
-private val svgGradients = setOf("linearGradient", "radialGradient")
-private val svgHrefElements = svgGradients + setOf("use", "pattern")
 private val svgPaintAttributes = setOf("fill", "stroke", "clip-path", "mask", "filter", "pattern")
 private val svgPresentationAttributes = svgPaintAttributes + setOf(
     "color", "opacity", "fill-opacity", "fill-rule", "stroke-width", "stroke-opacity",
@@ -745,200 +724,8 @@ private val svgPresentationAttributes = svgPaintAttributes + setOf(
     "clip-rule", "stop-color", "stop-opacity", "visibility", "display",
 )
 private val cssImportant = Regex("\\s*!\\s*important$", RegexOption.IGNORE_CASE)
-private const val SVG_ID = "[^\\p{C}\\p{Z}\"'<>\\\\()]+"
-private val localSvgHref = Regex("#($SVG_ID)")
-// AndroidSVG parses the solid fallback separately from the local paint server.
-private val localSvgPaint = Regex(
-    "url\\(\\s*(['\"]?)#($SVG_ID)\\1\\s*\\)(?:\\s*([a-z]+|#[0-9a-f]+|(?:rgba?|hsla?)\\([0-9.,%+\\s-]+\\)))?",
-    RegexOption.IGNORE_CASE,
-)
 
-private class SvgElement(val name: String) {
-    val dependencies = ArrayList<SvgElement>()
-    var depth = 0
-    var expandedCount = 0
-}
-
-private data class SvgReference(val source: SvgElement, val attribute: String, val id: String)
-
-private enum class SvgFeatures { Shapes, Patterns }
-
-private fun inspectDocumentSvg(bytes: ByteArray): SvgFeatures? {
-    if (bytes.size > MAX_IMAGE_BYTES) return null
-    val parser = Xml.newPullParser()
-    parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
-    parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-    parser.setInput(bytes.inputStream(), null)
-    val ids = HashMap<String, SvgElement>()
-    val references = ArrayList<SvgReference>()
-    val parents = ArrayList<SvgElement>(MAX_SVG_DEPTH)
-    var root: SvgElement? = null
-    var count = 0
-    var features = SvgFeatures.Shapes
-    while (true) {
-        when (parser.nextToken()) {
-            XmlPullParser.DOCDECL, XmlPullParser.PROCESSING_INSTRUCTION -> return null
-            XmlPullParser.ENTITY_REF -> if (parser.text == null) return null
-            XmlPullParser.END_DOCUMENT -> break
-            XmlPullParser.END_TAG -> parents.removeAt(parents.lastIndex)
-            XmlPullParser.START_TAG -> {
-                val name = parser.name
-                if (++count > MAX_SVG_ELEMENTS || parser.depth > MAX_SVG_DEPTH || parser.attributeCount > 64 ||
-                    name !in svgElements || (parser.namespace.isNotEmpty() && parser.namespace != SVG_NAMESPACE)
-                ) return null
-                if (name == "pattern") features = SvgFeatures.Patterns
-                val node = SvgElement(name)
-                val parent = parents.lastOrNull()
-                if (parent == null) {
-                    if (root != null || name != "svg") return null
-                    root = node
-                } else {
-                    parent.dependencies.add(node)
-                }
-                parents.add(node)
-                for (i in 0 until parser.attributeCount) {
-                    val attr = parser.getAttributeName(i).lowercase()
-                    val value = parser.getAttributeValue(i).trim()
-                    if (attr == "style" || attr.startsWith("on") || value.length > 65_536) return null
-                    when {
-                        attr == "id" -> if (ids.put(value, node) != null) return null
-                        attr == "href" -> {
-                            val namespace = parser.getAttributeNamespace(i)
-                            if (name !in svgHrefElements || (namespace.isNotEmpty() && namespace != XLINK_NAMESPACE)) return null
-                            val id = localSvgHref.matchEntire(value)?.groupValues?.get(1) ?: return null
-                            references.add(SvgReference(node, attr, id))
-                        }
-                        value.contains("url(", ignoreCase = true) -> {
-                            if (attr !in svgPaintAttributes) return null
-                            val paint = localSvgPaint.matchEntire(value) ?: return null
-                            if (paint.groups[3] != null && attr != "fill" && attr != "stroke") return null
-                            references.add(SvgReference(node, attr, paint.groupValues[2]))
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for ((source, attribute, id) in references) {
-        val target = ids[id] ?: continue
-        val validTarget = when (attribute) {
-            "clip-path" -> target.name == "clipPath"
-            "mask" -> target.name == "mask"
-            "href" -> when (source.name) {
-                "use" -> true
-                "pattern" -> target.name == "pattern"
-                else -> target.name in svgGradients
-            }
-            else -> true
-        }
-        if (!validTarget) return null
-        source.dependencies.add(target)
-    }
-    return features.takeIf { root?.let { measureSvgExpansion(it, MAX_SVG_REFERENCE_DEPTH) } == true }
-}
-
-private fun measureSvgExpansion(node: SvgElement, remainingDepth: Int): Boolean {
-    if (remainingDepth <= 0 || node.expandedCount < 0 || node.depth > remainingDepth) return false
-    if (node.expandedCount > 0) return true
-    node.expandedCount = -1
-    var count = 1
-    var depth = 1
-    for (dependency in node.dependencies) {
-        if (!measureSvgExpansion(dependency, remainingDepth - 1)) return false
-        count += dependency.expandedCount
-        if (count > MAX_SVG_EXPANSION) return false
-        depth = maxOf(depth, dependency.depth + 1)
-    }
-    node.expandedCount = count
-    node.depth = depth
-    return true
-}
-
-private class DocumentSvgCanvas(bitmap: Bitmap, features: SvgFeatures) : Canvas(bitmap) {
-    private val patternBounds = if (features == SvgFeatures.Patterns) RectF() else null
-    private val layers = IntArray(8)
-    private var layerCount = 0
-    private var remainingSaves = MAX_SVG_EXPANSION
-
-    // AndroidSVG saves state for every element and every pattern tile it draws.
-    override fun save(): Int {
-        checkBudget()
-        return super.save()
-    }
-
-    @Suppress("DEPRECATION")
-    @Deprecated("Required by AndroidSVG's legacy Canvas calls")
-    override fun saveLayer(bounds: RectF?, paint: Paint?, saveFlags: Int): Int {
-        checkBudget(layer = true)
-        return super.saveLayer(bounds, paint, saveFlags)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun clipPath(path: Path): Boolean {
-        patternBounds?.let { bounds ->
-            path.computeBounds(bounds, true)
-            // AndroidSVG may keep iterating pattern rows when a collapsed path has no columns.
-            if (bounds.isEmpty || !bounds.width().isFinite() || !bounds.height().isFinite()) {
-                throw IOException("Invalid SVG pattern clip bounds")
-            }
-        }
-        return super.clipPath(path)
-    }
-
-    @Suppress("DEPRECATION")
-    @Deprecated("Required by AndroidSVG's legacy Canvas calls")
-    override fun saveLayerAlpha(bounds: RectF?, alpha: Int, saveFlags: Int): Int {
-        checkBudget(layer = true)
-        return super.saveLayerAlpha(bounds, alpha, saveFlags)
-    }
-
-    override fun restore() {
-        super.restore()
-        if (layerCount > 0 && saveCount == layers[layerCount - 1]) layerCount--
-    }
-
-    private fun checkBudget(layer: Boolean = false) {
-        if (--remainingSaves < 0 || saveCount >= 2 * MAX_SVG_REFERENCE_DEPTH || (layer && layerCount == layers.size)) {
-            throw IOException("SVG render expansion exceeds limits")
-        }
-        if (layer) layers[layerCount++] = saveCount
-    }
-}
-
-private val svgParser by lazy {
-    SVG.setInternalEntitiesEnabled(false)
-    SVG::getFromInputStream
-}
-
-internal fun decodeDocumentSvg(bytes: ByteArray): DocumentImageFrame.Raster? = try {
-    val features = inspectDocumentSvg(bytes) ?: throw IOException("Unsupported or oversized SVG structure")
-    val svg = svgParser(bytes.inputStream())
-    val viewBox = svg.documentViewBox
-    val width = svg.documentWidth.takeIf { it.isFinite() && it > 0f } ?: viewBox?.width() ?: 300f
-    val height = svg.documentHeight.takeIf { it.isFinite() && it > 0f } ?: viewBox?.height() ?: 150f
-    if (width !in 1f..MAX_IMAGE_SIDE.toFloat() || height !in 1f..MAX_IMAGE_SIDE.toFloat()) {
-        throw IOException("Invalid SVG dimensions")
-    }
-    val scale = minOf(2f, MAX_RASTER_SIDE / maxOf(width, height))
-    val bitmap = Bitmap.createBitmap(
-        (width * scale).roundToInt().coerceAtLeast(1),
-        (height * scale).roundToInt().coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888,
-    )
-    if (viewBox == null) svg.setDocumentViewBox(0f, 0f, width, height)
-    svg.setDocumentWidth("100%")
-    svg.setDocumentHeight("100%")
-    try {
-        svg.renderToCanvas(DocumentSvgCanvas(bitmap, features))
-    } catch (failure: IOException) {
-        bitmap.recycle()
-        throw failure
-    }
-    DocumentImageFrame.Raster(bitmap, width.roundToInt(), height.roundToInt())
-} catch (_: SVGParseException) {
-    null
-} catch (_: XmlPullParserException) {
-    null
-} catch (_: IOException) {
-    null
+internal fun decodeDocumentSvg(bytes: ByteArray): DocumentImageFrame.Raster? {
+    val image = renderSvg(bytes, MAX_IMAGE_BYTES.toInt(), MAX_IMAGE_SIDE, MAX_RASTER_SIDE, SvgInput.Readme) ?: return null
+    return DocumentImageFrame.Raster(image.bitmap, image.width, image.height)
 }

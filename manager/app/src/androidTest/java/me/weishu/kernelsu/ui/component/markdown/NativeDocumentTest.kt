@@ -351,6 +351,25 @@ class NativeDocumentTest {
     }
 
     @Test
+    fun svgTspanPaintsBothEndsOfItsGradient() {
+        val svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="160" height="50">
+              <defs><linearGradient id="ink">
+                <stop offset="0" stop-color="red"/>
+                <stop offset="1" stop-color="blue"/>
+              </linearGradient></defs>
+              <text x="80" y="38" text-anchor="middle" font-size="36">
+                <tspan fill="url(#ink)">IIIIIIII</tspan>
+              </text>
+            </svg>
+        """.trimIndent()
+        val pixels = checkNotNull(decodeDocumentSvg(svg.encodeToByteArray())).bitmap.toPixelMap()
+        val colors = pixels.buffer.map { Color(it) }
+        assertTrue(colors.any { it.alpha > 0.8f && it.red > 0.8f && it.blue < 0.2f })
+        assertTrue(colors.any { it.alpha > 0.8f && it.red < 0.2f && it.blue > 0.8f })
+    }
+
+    @Test
     fun svgCanRenderLocalUsePatternAndInheritedGradient() {
         val svg = """
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" style="vertical-align: middle" aria-label="Inline SVG">
