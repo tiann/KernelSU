@@ -115,6 +115,21 @@ import { enableEdgeToEdge } from 'kernelsu';
 enableEdgeToEdge(true);
 ```
 
+### setSystemBarTheme
+
+Ask the host to switch the status bar and navigation bar icon style. Use it when the page's own
+background does not change with the host theme.
+
+- `'light'`: for a light page background; the host draws dark status and navigation bar icons.
+- `'dark'`: for a dark page background; the host draws light status and navigation bar icons.
+- `'auto'` (default): follow the host application's current light/dark theme.
+
+```javascript
+import { setSystemBarTheme } from 'kernelsu';
+// The page uses a dark background, so ask for light system bar icons.
+setSystemBarTheme('dark');
+```
+
 ### toast
 
 Show a toast message.
