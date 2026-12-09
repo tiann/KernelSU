@@ -10,7 +10,7 @@ on:
       ddk_release:
         description: 'DDK release version'
         required: false
-        default: '20260828'
+        default: '20261202'
         type: string
       package_name:
         description: 'package name of manager'
