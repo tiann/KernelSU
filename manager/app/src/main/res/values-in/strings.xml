@@ -242,6 +242,10 @@
     <string name="settings_theme_mode_system">Sistem</string>
     <string name="settings_theme_mode_light">Terang</string>
     <string name="settings_theme_mode_dark">Gelap</string>
+    <string name="settings_theme_pure_black">Latar belakang hitam pekat</string>
+    <string name="settings_theme_pure_black_summary">Gunakan latar belakang hitam pekat dalam mode gelap</string>
+    <string name="settings_theme_group_interface">Antarmuka</string>
+    <string name="settings_theme_group_navigation">Navigasi</string>
     <string name="settings_monet">Aktifkan Monet</string>
     <string name="settings_key_color">Warna aksen</string>
     <string name="settings_key_color_default">Bawaan</string>
@@ -292,9 +296,6 @@
     <string name="settings_enable_blur">Buram</string>
     <string name="settings_enable_blur_summary">Aktifkan efek buram untuk bilah atas dan bawah</string>
     <string name="settings_floating_bottom_bar">Bilah bawah mengambang</string>
-    <string name="settings_floating_bottom_bar_summary">Gunakan bilah bawah mengambang gaya Apple</string>
-    <string name="settings_enable_glass">Kaca cair</string>
-    <string name="settings_enable_glass_summary">Aktifkan efek kaca cair (liquid glass) untuk bilah bawah mengambang</string>
     <string name="show_only_primary_user_apps">Hanya tampilkan aplikasi pengguna utama</string>
     <string name="settings_auto_jailbreak">Jailbreak otomatis</string>
     <string name="settings_auto_jailbreak_summary">Secara otomatis menggunakan Magica untuk meningkatkan hak akses ketika SELinux Permissive terdeteksi saat boot. Membutuhkan pemberian izin mulai otomatis ke aplikasi ini.</string>

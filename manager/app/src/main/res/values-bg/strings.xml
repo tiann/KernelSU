@@ -161,6 +161,10 @@
     <string name="settings_theme_mode_system">Следвай системата</string>
     <string name="settings_theme_mode_light">Светъл</string>
     <string name="settings_theme_mode_dark">Тъмен</string>
+    <string name="settings_theme_pure_black">Чисто черен фон</string>
+    <string name="settings_theme_pure_black_summary">Използване на чисто черен фон в тъмен режим</string>
+    <string name="settings_theme_group_interface">Интерфейс</string>
+    <string name="settings_theme_group_navigation">Навигация</string>
     <string name="settings_key_color">Цвят на копчето</string>
     <string name="settings_key_color_default">По подразбиране</string>
     <string name="color_blue">Син</string>

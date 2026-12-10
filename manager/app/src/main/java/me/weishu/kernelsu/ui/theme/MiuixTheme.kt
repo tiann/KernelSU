@@ -5,7 +5,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -14,7 +13,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.weishu.kernelsu.ui.webui.MonetColorsProvider
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -40,10 +39,10 @@ fun MiuixKernelSUTheme(
                     isAppearanceLightNavigationBars = !darkTheme
                 }
             }
-            MonetColorsProvider.UpdateCss()
-            CompositionLocalProvider(
-                LocalContentColor provides MiuixTheme.colorScheme.onBackground,
-            ) {
+            val colors = MiuixTheme.colorScheme
+            val pureBlack = appSettings.miuixPureBlack && appSettings.colorMode.isMonet && darkTheme
+            MiuixTheme(colors = if (pureBlack) colors.withPureBlackBackground() else colors) {
+                MonetColorsProvider.UpdateCss()
                 content()
             }
         }
@@ -80,3 +79,5 @@ internal fun rememberMiuixThemeController(appSettings: AppSettings, darkTheme: B
         )
     }
 }
+
+internal fun Colors.withPureBlackBackground(): Colors = copy(background = Color.Black, surface = Color.Black)

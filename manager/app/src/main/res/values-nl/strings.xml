@@ -165,4 +165,8 @@
     <string name="profile_flags_desc_no_new_privs">Voorkomt verdere bevoegdheidsescalatie via KernelSU binnen de context van dit root-profiel.</string>
     <string name="install_force_backup">Back-up maken als origineel image</string>
     <string name="install_force_backup_summary">Zorg ervoor dat de geselecteerde boot-image het originele image is</string>
+    <string name="settings_theme_pure_black">Pikzwarte achtergrond</string>
+    <string name="settings_theme_pure_black_summary">Gebruik een pikzwarte achtergrond in de donkere modus</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navigatie</string>
 </resources>

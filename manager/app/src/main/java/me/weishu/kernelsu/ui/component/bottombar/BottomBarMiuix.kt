@@ -25,7 +25,6 @@ import me.weishu.kernelsu.ui.LocalMainPagerState
 import me.weishu.kernelsu.ui.component.FloatingBottomBar
 import me.weishu.kernelsu.ui.component.FloatingBottomBarItem
 import me.weishu.kernelsu.ui.theme.LocalEnableFloatingBottomBar
-import me.weishu.kernelsu.ui.theme.LocalEnableFloatingBottomBarBlur
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -57,7 +56,6 @@ fun BottomBarMiuix(
 
     val mainState = LocalMainPagerState.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
 
     val items = BottomBarDestination.entries.map { destination ->
         NavigationItem(
@@ -92,7 +90,7 @@ fun BottomBarMiuix(
             onSelected = { mainState.animateToPage(it) },
             backdrop = backdrop,
             tabsCount = items.size,
-            isBlurEnabled = enableFloatingBottomBarBlur,
+            isBlurEnabled = isRuntimeShaderSupported(),
         ) { activateTab ->
             items.forEachIndexed { index, item ->
                 FloatingBottomBarItem(

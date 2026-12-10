@@ -28,4 +28,8 @@
     <string name="require_manager_version">మేనేజర్‌ను అప్‌డేట్ చేయడం అవసరం.</string>
     <string name="require_kernel_version">కెర్నల్‌ను అప్‌డేట్ చేయడం అవసరం. ఇన్‌స్టాల్ చేయడానికి నొక్కండి.</string>
     <string name="require_kernel_version_gki">కెర్నల్‌ను అప్‌డేట్ చేయడం అవసరం.</string>
+    <string name="settings_theme_pure_black">పూర్తిగా నలుపు నేపథ్యం</string>
+    <string name="settings_theme_pure_black_summary">డార్క్ మోడ్‌లో పూర్తిగా నలుపు నేపథ్యాన్ని ఉపయోగించండి</string>
+    <string name="settings_theme_group_interface">ఇంటర్‌ఫేస్</string>
+    <string name="settings_theme_group_navigation">నావిగేషన్</string>
 </resources>

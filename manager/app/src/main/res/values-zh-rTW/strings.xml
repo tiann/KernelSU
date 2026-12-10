@@ -156,6 +156,10 @@
     <string name="settings_theme_mode_system">跟隨系統</string>
     <string name="settings_theme_mode_light">淺色</string>
     <string name="settings_theme_mode_dark">深色</string>
+    <string name="settings_theme_pure_black">純黑背景</string>
+    <string name="settings_theme_pure_black_summary">深色模式下使用純黑背景</string>
+    <string name="settings_theme_group_interface">介面</string>
+    <string name="settings_theme_group_navigation">導覽</string>
     <string name="settings_theme_summary">選擇應用的主題模式。</string>
     <string name="settings_sucompat">傳統 su 命令支援</string>
     <string name="settings_sucompat_summary">允許透過 /system/bin/su 獲取 Root 權限，僅對新行程生效。</string>

@@ -212,6 +212,10 @@
     <string name="settings_theme_mode_system">跟隨系統</string>
     <string name="settings_theme_mode_light">淺色模式</string>
     <string name="settings_theme_mode_dark">深色模式</string>
+    <string name="settings_theme_pure_black">純黑背景</string>
+    <string name="settings_theme_pure_black_summary">深色模式下使用純黑背景</string>
+    <string name="settings_theme_group_interface">介面</string>
+    <string name="settings_theme_group_navigation">導覽</string>
     <string name="settings_monet">啟用 Monet 配色</string>
     <string name="settings_key_color">主題色</string>
     <string name="settings_key_color_default">預設</string>
@@ -220,7 +224,7 @@
     <string name="settings_page_scale">介面縮放</string>
     <string name="settings_page_scale_summary">調整介面顯示比例</string>
     <string name="settings_module_description_max_lines">模組描述最大行數</string>
-    <string name="settings_module_description_max_lines_summary">超過此行數的模組介紹將自動折疊，點擊卡片可展開全文</string>
+    <string name="settings_module_description_max_lines_summary">超出行數的描述自動摺疊，點按卡片展開全文</string>
     <string name="unit_lines">行</string>
     <string name="settings_color_spec">色彩規範</string>
     <string name="settings_color_style">色彩風格</string>
@@ -262,9 +266,6 @@
     <string name="settings_enable_blur">模糊</string>
     <string name="settings_enable_blur_summary">啟用頂部及底部欄的模糊效果</string>
     <string name="settings_floating_bottom_bar">懸浮底部欄</string>
-    <string name="settings_floating_bottom_bar_summary">使用 Apple 風格懸浮底部欄</string>
-    <string name="settings_enable_glass">液態玻璃</string>
-    <string name="settings_enable_glass_summary">為懸浮底部欄啟用液態玻璃效果</string>
     <string name="show_only_primary_user_apps">僅顯示主要使用者 App</string>
     <string name="settings_auto_jailbreak">自動越獄</string>
     <string name="settings_auto_jailbreak_summary">開機時若偵測到寬容模式 SELinux，將自動使用 Magica 提升權限（需授予本程式背景啟動權限）</string>

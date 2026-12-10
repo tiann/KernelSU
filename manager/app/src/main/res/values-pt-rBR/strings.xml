@@ -251,6 +251,10 @@
     <string name="settings_theme_mode_system">Seguir o sistema</string>
     <string name="settings_theme_mode_light">Claro</string>
     <string name="settings_theme_mode_dark">Escuro</string>
+    <string name="settings_theme_pure_black">Fundo preto puro</string>
+    <string name="settings_theme_pure_black_summary">Usar um fundo preto puro no modo escuro</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navegação</string>
     <string name="settings_monet">Ativar Monet</string>
     <string name="settings_key_color">Cor principal</string>
     <string name="settings_key_color_default">Padrão</string>
@@ -301,9 +305,6 @@
     <string name="settings_enable_blur">Desfoque</string>
     <string name="settings_enable_blur_summary">Ativa o efeito de desfoque nas barras superior e inferior.</string>
     <string name="settings_floating_bottom_bar">Barra inferior flutuante</string>
-    <string name="settings_floating_bottom_bar_summary">Usa uma barra inferior flutuante no estilo Apple.</string>
-    <string name="settings_enable_glass">Vidro líquido</string>
-    <string name="settings_enable_glass_summary">Ativa o efeito de vidro líquido na barra inferior flutuante.</string>
     <string name="show_only_primary_user_apps">Mostrar apenas apps do usuário principal</string>
     <string name="settings_auto_jailbreak">Jailbreak automático</string>
     <string name="settings_auto_jailbreak_summary">Usa o Magica automaticamente para escalar privilégios quando o SELinux Permissivo é detectado na inicialização. Requer conceder permissão de inicialização automática a este app.</string>
