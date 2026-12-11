@@ -37,9 +37,9 @@ mod android {
 
     use crate::utils;
 
-    pub(super) fn ensure_gki_kernel() -> Result<()> {
+    pub fn ensure_gki_kernel() -> Result<()> {
         let version = get_kernel_version()?;
-        let is_gki = version.0 == 5 && version.1 >= 10 || version.2 > 5;
+        let is_gki = version.0 > 5 || (version.0 == 5 && version.1 >= 10);
         ensure!(is_gki, "only support GKI kernel");
         Ok(())
     }
@@ -67,20 +67,10 @@ mod android {
         }
     }
 
-    fn parse_kmi(version: &str) -> Result<String> {
-        let re = Regex::new(r"(.* )?(\d+\.\d+)(\S+)?(android\d+)(.*)")?;
-        let cap = re
-            .captures(version)
-            .ok_or_else(|| anyhow::anyhow!("Failed to get KMI from boot/modules"))?;
-        let android_version = cap.get(4).map_or("", |m| m.as_str());
-        let kernel_version = cap.get(2).map_or("", |m| m.as_str());
-        Ok(format!("{android_version}-{kernel_version}"))
-    }
-
     fn parse_kmi_from_uname() -> Result<String> {
         let uname = rustix::system::uname();
         let version = uname.release().to_string_lossy();
-        parse_kmi(&version)
+        super::parse_kmi_str(&version)
     }
 
     fn parse_kmi_from_modules() -> Result<String> {
@@ -94,7 +84,7 @@ mod android {
         let output = Command::new("modinfo").arg(modfile).output()?;
         for line in output.stdout.lines().map_while(Result::ok) {
             if line.starts_with("vermagic") {
-                return parse_kmi(&line);
+                return super::parse_kmi_str(&line);
             }
         }
         bail!("Parse KMI from modules failed")
@@ -200,7 +190,7 @@ mod android {
         Ok(())
     }
 
-    pub(super) fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
+    pub fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
         let mut blk = std::fs::OpenOptions::new()
             .write(true)
             .truncate(false)
@@ -278,7 +268,7 @@ mod android {
         PathBuf::from(format!("/dev/block/by-name/{name}{slot_suffix}"))
     }
 
-    pub(super) fn post_ota() -> Result<()> {
+    pub fn post_ota() -> Result<()> {
         use crate::assets::BOOTCTL_PATH;
         use crate::defs::ADB_DIR;
         let status = Command::new(BOOTCTL_PATH).arg("hal-info").status()?;
@@ -292,10 +282,11 @@ mod android {
             .stdout;
         let current_slot = String::from_utf8(current_slot)?;
         let current_slot = current_slot.trim();
-        let target_slot = i32::from(current_slot == "0");
+        let target_slot = if current_slot == "0" { "1" } else { "0" };
 
         Command::new(BOOTCTL_PATH)
-            .arg(format!("set-active-boot-slot {target_slot}"))
+            .arg("set-active-boot-slot")
+            .arg(target_slot)
             .status()?;
 
         let post_fs_data = Path::new(ADB_DIR).join("post-fs-data.d");
@@ -319,6 +310,16 @@ rm -f /data/adb/post-fs-data.d/post_ota.sh
 
 #[cfg(target_os = "android")]
 pub use android::*;
+
+pub fn parse_kmi_str(version: &str) -> Result<String> {
+    let re = Regex::new(r"(.* )?(\d+\.\d+)(\S+)?(android\d+)(.*)")?;
+    let cap = re
+        .captures(version)
+        .ok_or_else(|| anyhow!("Failed to get KMI from boot/modules"))?;
+    let android_version = cap.get(4).map_or("", |m| m.as_str());
+    let kernel_version = cap.get(2).map_or("", |m| m.as_str());
+    Ok(format!("{android_version}-{kernel_version}"))
+}
 
 fn map_file(file: &Path) -> Result<Mmap> {
     let mut f = File::open(file).with_context(|| format!("open {}", file.display()))?;
