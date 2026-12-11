@@ -2,16 +2,11 @@ package me.weishu.kernelsu.ui.screen.colorpalette
 
 import android.annotation.SuppressLint
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
@@ -67,15 +61,24 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,6 +86,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.materialkolor.dynamiccolor.ColorSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.component.bottombar.useNavigationRail
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
@@ -93,10 +101,13 @@ import me.weishu.kernelsu.ui.component.material.SegmentedSwitchItem
 import me.weishu.kernelsu.ui.component.material.TonalCard
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
+import me.weishu.kernelsu.ui.theme.ColorButtonPalette
 import me.weishu.kernelsu.ui.theme.ColorMode
 import me.weishu.kernelsu.ui.theme.PaletteStyle
+import me.weishu.kernelsu.ui.theme.computeColorButtonPalette
 import me.weishu.kernelsu.ui.theme.keyColorOptions
-import me.weishu.kernelsu.ui.theme.rememberKernelSUColorScheme
+import me.weishu.kernelsu.ui.theme.resolveDefaultSeedColor
+import me.weishu.kernelsu.ui.theme.toColorButtonPalette
 import kotlin.math.roundToInt
 
 @Composable
@@ -111,6 +122,7 @@ fun ColorPaletteScreenMaterial(
     val colorStyle = state.currentPaletteStyle
     val colorSpec = state.currentColorSpec
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
 
     ExpressiveScaffold(
         topBar = {
@@ -130,6 +142,30 @@ fun ColorPaletteScreenMaterial(
         val captionBar = WindowInsets.captionBar.asPaddingValues()
         val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
         val isAmoled = currentColorMode.isAmoled
+        val defaultSeed = remember(context, isDark) { resolveDefaultSeedColor(context, isDark) }
+        var swatches by remember { mutableStateOf<Map<Int, ColorButtonPalette>>(emptyMap()) }
+
+        LaunchedEffect(defaultSeed, isDark, isAmoled, colorStyle, colorSpec) {
+            swatches = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    val seeds = ArrayList<Pair<Int, Color>>(keyColorOptions.size + 1).apply {
+                        add(0 to defaultSeed)
+                        keyColorOptions.forEach { add(it to Color(it)) }
+                    }
+                    seeds.map { [key, seed] ->
+                        async {
+                            key to computeColorButtonPalette(
+                                seedColor = seed,
+                                isDark = isDark,
+                                isAmoled = isAmoled,
+                                paletteStyle = colorStyle,
+                                colorSpec = colorSpec,
+                            )
+                        }
+                    }.awaitAll().toMap()
+                }
+            }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -139,13 +175,7 @@ fun ColorPaletteScreenMaterial(
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             item {
-                ThemePreviewCard(
-                    keyColor = currentKeyColor,
-                    isDark = isDark,
-                    isAmoled = isAmoled,
-                    paletteStyle = colorStyle,
-                    colorSpec = colorSpec,
-                )
+                ThemePreviewCard()
             }
 
             item {
@@ -154,28 +184,20 @@ fun ColorPaletteScreenMaterial(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item {
+                    item(key = 0) {
                         ColorButtonMaterial(
-                            color = Color.Unspecified,
+                            palette = swatches[0],
                             isSelected = currentKeyColor == 0,
-                            isDark = isDark,
-                            isAmoled = isAmoled,
-                            paletteStyle = colorStyle,
-                            colorSpec = colorSpec,
                             onClick = {
                                 actions.onSetKeyColor(0)
                             }
                         )
                     }
 
-                    items(keyColorOptions) { color ->
+                    items(keyColorOptions, key = { it }) { color ->
                         ColorButtonMaterial(
-                            color = Color(color),
+                            palette = swatches[color],
                             isSelected = currentKeyColor == color,
-                            isDark = isDark,
-                            isAmoled = isAmoled,
-                            paletteStyle = colorStyle,
-                            colorSpec = colorSpec,
                             onClick = {
                                 actions.onSetKeyColor(color)
                             }
@@ -203,7 +225,7 @@ fun ColorPaletteScreenMaterial(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                         ) {
-                            rowOptions.forEachIndexed { index, (modes, label) ->
+                            rowOptions.forEachIndexed { index, [modes, label] ->
                                 ExpressiveToggleButton(
                                     checked = currentColorMode in modes,
                                     onCheckedChange = {
@@ -454,26 +476,13 @@ fun ColorPaletteScreenMaterial(
 
 @SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
-private fun ThemePreviewCard(
-    keyColor: Int,
-    isDark: Boolean,
-    isAmoled: Boolean = false,
-    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
-    colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2025,
-) {
+private fun ThemePreviewCard() {
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.toFloat()
     val screenHeight = configuration.screenHeightDp.toFloat()
     val screenRatio = screenWidth / screenHeight
     val useRail = useNavigationRail(enableFloatingBottomBar = false)
-
-    val colorScheme = rememberKernelSUColorScheme(
-        seedColor = if (keyColor == 0) Color.Unspecified else Color(keyColor),
-        isDark = isDark,
-        isAmoled = isAmoled,
-        paletteStyle = paletteStyle,
-        colorSpec = colorSpec,
-    )
+    val colorScheme = MaterialTheme.colorScheme
 
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Surface(
@@ -583,96 +592,104 @@ private fun ThemePreviewCard(
 
 @Composable
 private fun ColorButtonMaterial(
-    color: Color,
+    palette: ColorButtonPalette?,
     isSelected: Boolean,
-    isDark: Boolean,
-    isAmoled: Boolean = false,
-    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
-    colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2025,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val colorScheme = rememberKernelSUColorScheme(
-        seedColor = color,
-        isDark = isDark,
-        isAmoled = isAmoled,
-        paletteStyle = paletteStyle,
-        colorSpec = colorSpec,
-    )
+    val resolvedPalette = palette ?: if (isSelected) {
+        MaterialTheme.colorScheme.toColorButtonPalette()
+    } else {
+        null
+    }
+    val containerColor = resolvedPalette?.surfaceContainer ?: MaterialTheme.colorScheme.surfaceContainer
+    val contentAlphaState = animateFloatAsState(targetValue = if (resolvedPalette != null) 1f else 0f)
+    val selectedProgressState = animateFloatAsState(targetValue = if (isSelected) 1f else 0f)
+    val showCheck by remember { derivedStateOf { selectedProgressState.value > 0f } }
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-            onClick()
-        },
-        shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceContainer,
-        modifier = Modifier.size(72.dp)
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(containerColor)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(48.dp)) {
-                drawArc(
-                    color = colorScheme.primaryContainer,
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = true
-                )
-                drawArc(
-                    color = colorScheme.tertiaryContainer,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = true
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val colors = resolvedPalette ?: return@Canvas
+            val alpha = contentAlphaState.value
+            if (alpha <= 0f) return@Canvas
+
+            val arcSize = 48.dp.toPx()
+            val arcOffset = Offset((size.width - arcSize) / 2f, (size.height - arcSize) / 2f)
+            val arcDim = Size(arcSize, arcSize)
+            drawArc(
+                color = colors.primaryContainer,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = arcOffset,
+                size = arcDim,
+                alpha = alpha,
+            )
+            drawArc(
+                color = colors.tertiaryContainer,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = arcOffset,
+                size = arcDim,
+                alpha = alpha,
+            )
+
+            val progress = selectedProgressState.value.coerceIn(0f, 1f)
+            val outerScale = 1f + 0.1f * progress
+
+            val unselectedAlpha = (1f - progress) * alpha
+            if (unselectedAlpha > 0f) {
+                val unselectedScale = outerScale * (0.8f + 0.2f * (1f - progress))
+                drawCircle(
+                    color = colors.primary,
+                    radius = 10.dp.toPx() * unselectedScale,
+                    alpha = unselectedAlpha,
                 )
             }
 
-            val scale by animateFloatAsState(targetValue = if (isSelected) 1.1f else 1.0f)
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedVisibility(
-                    visible = isSelected,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .border(2.dp, colorScheme.primary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.primary, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = colorScheme.onPrimary,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(16.dp)
-                            )
-                        }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = !isSelected,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(colorScheme.primary, CircleShape)
-                    )
-                }
+            val selectedAlpha = progress * alpha
+            if (selectedAlpha > 0f) {
+                val selectedScale = outerScale * (0.8f + 0.2f * progress)
+                drawCircle(
+                    color = colors.primary,
+                    radius = 27.dp.toPx() * selectedScale,
+                    style = Stroke(width = 2.dp.toPx() * selectedScale),
+                    alpha = selectedAlpha,
+                )
+                drawCircle(
+                    color = colors.primary,
+                    radius = 12.dp.toPx() * selectedScale,
+                    alpha = selectedAlpha,
+                )
             }
+        }
+
+        if (resolvedPalette != null && showCheck) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = resolvedPalette.onPrimary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer {
+                        val progress = selectedProgressState.value.coerceIn(0f, 1f)
+                        val s = (1f + 0.1f * progress) * (0.8f + 0.2f * progress)
+                        scaleX = s
+                        scaleY = s
+                        alpha = progress * contentAlphaState.value
+                    }
+            )
         }
     }
 }
