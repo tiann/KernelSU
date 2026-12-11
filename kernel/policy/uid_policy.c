@@ -84,9 +84,14 @@ static ssize_t uid_policy_read(struct file *file, char __user *buf, size_t count
     if (count < sizeof(event))
         return -EINVAL;
 
-    ret = mutex_lock_interruptible(&reader->read_mutex);
-    if (ret)
-        return ret;
+    if (file->f_flags & O_NONBLOCK) {
+        if (!mutex_trylock(&reader->read_mutex))
+            return -EAGAIN;
+    } else {
+        ret = mutex_lock_interruptible(&reader->read_mutex);
+        if (ret)
+            return ret;
+    }
 
     while (!uid_policy_reader_ready(reader)) {
         if (file->f_flags & O_NONBLOCK) {
