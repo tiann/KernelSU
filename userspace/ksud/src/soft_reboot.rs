@@ -160,6 +160,7 @@ pub fn soft_reboot() -> Result<()> {
         chdir("/")?;
         Ok(())
     })?;
+    utils::restore_init_env();
 
     info!("emulating soft_reboot!");
     if let Err(e) = reset_boot_completed() {

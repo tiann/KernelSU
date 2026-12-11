@@ -187,6 +187,144 @@ pub fn switch_mnt_ns(pid: i32) -> Result<()> {
     Ok(())
 }
 
+fn parse_proc_environ_var(data: &[u8], target_key: &str) -> Option<String> {
+    for entry in data.split(|&b| b == 0) {
+        let std::result::Result::Ok(entry) = std::str::from_utf8(entry) else {
+            continue;
+        };
+        let Some((key, value)) = entry.split_once('=') else {
+            continue;
+        };
+        if key == target_key && !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn parse_init_exports(content: &str) -> Vec<(String, String)> {
+    let mut vars = Vec::new();
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix("export")
+            .filter(|r| r.starts_with(|c: char| c.is_ascii_whitespace()))
+        else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(split_idx) = rest.find(|c: char| c.is_ascii_whitespace()) else {
+            continue;
+        };
+        let key = &rest[..split_idx];
+        let mut value = rest[split_idx..].trim();
+        if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+            value = &value[1..value.len() - 1];
+        }
+        if key.is_empty()
+            || value.is_empty()
+            || key.contains('=')
+            || key.contains('\0')
+            || value.contains('\0')
+            || value.contains("${")
+        {
+            continue;
+        }
+        vars.push((key.to_string(), value.to_string()));
+    }
+    vars
+}
+
+/// Merge `PATH` from `proc_init_environ` with the `export` lines of `export_files`, later files
+/// overriding earlier ones. Missing files are skipped.
+fn collect_init_env_from(
+    proc_init_environ: &Path,
+    export_files: &[&Path],
+) -> Vec<(String, String)> {
+    let mut vars = std::collections::BTreeMap::new();
+
+    match std::fs::read(proc_init_environ) {
+        std::result::Result::Ok(data) => {
+            if let Some(path) = parse_proc_environ_var(&data, "PATH") {
+                vars.insert("PATH".to_string(), path);
+            }
+        }
+        Err(e) if e.kind() == NotFound => {}
+        Err(e) => log::warn!("failed to read {}: {e}", proc_init_environ.display()),
+    }
+
+    for file in export_files {
+        match std::fs::read_to_string(file) {
+            std::result::Result::Ok(content) => {
+                for (key, value) in parse_init_exports(&content) {
+                    vars.insert(key, value);
+                }
+            }
+            Err(e) if e.kind() == NotFound => {}
+            Err(e) => log::warn!("failed to read {}: {e}", file.display()),
+        }
+    }
+
+    vars.into_iter().collect()
+}
+
+/// Collect Android's global init environment variables from `/proc/1/environ` (`PATH`),
+/// `/init.environ.rc` (imported by `init.rc`), and `/data/system/environ/classpath` (written by
+/// `derive_classpath` on Android 12+, loaded by `init.rc` with `load_exports`).
+#[must_use]
+pub fn collect_init_env() -> Vec<(String, String)> {
+    collect_init_env_from(
+        Path::new("/proc/1/environ"),
+        &[
+            Path::new("/init.environ.rc"),
+            Path::new("/data/system/environ/classpath"),
+        ],
+    )
+}
+
+/// Whether `key` is read by the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, ...). `init`
+/// never sets these, so a caller's values must not reach module scripts and their daemons.
+fn is_linker_env(key: &std::ffi::OsStr) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    key.as_bytes().starts_with(b"LD_")
+}
+
+/// Names of the dynamic linker variables in the current process environment.
+#[must_use]
+pub fn inherited_linker_env() -> Vec<std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| is_linker_env(key))
+        .collect()
+}
+
+/// Restore Android's global init environment variables into the current process, and drop the
+/// caller's dynamic linker variables.
+///
+/// Must only be called while the process is single-threaded (e.g., right after `daemonize()`).
+pub fn restore_init_env() {
+    let removed = inherited_linker_env();
+    let vars = collect_init_env();
+    // SAFETY: callers invoke this in a single-threaded daemonized process before spawning children.
+    unsafe {
+        for key in &removed {
+            std::env::remove_var(key);
+        }
+        for (key, value) in &vars {
+            std::env::set_var(key, value);
+        }
+    }
+    if !removed.is_empty() {
+        log::info!("removed inherited linker variables: {removed:?}");
+    }
+    if !vars.is_empty() {
+        log::info!("restored {} init environment variable(s)", vars.len());
+    }
+}
+
 fn switch_cgroup(grp: &str, pid: u32) {
     let path = Path::new(grp).join("cgroup.procs");
     if !path.exists() {
