@@ -6,7 +6,7 @@
     <string name="home_working">Em execução</string>
     <string name="home_working_version">Versão: %s</string>
     <string name="home_unsupported">Sem suporte</string>
-    <string name="home_unsupported_reason">O KernelSU só suporta kernels GKI por agora</string>
+    <string name="home_unsupported_reason">O KernelSU só suporta kernels GKI por agora, mas pode aplicar o patch à imagem em dispositivos GKI.</string>
     <string name="home_kernel">Versão do kernel</string>
     <string name="home_manager_version">Versão do gestor</string>
     <string name="home_fingerprint">Impressão digital</string>
@@ -252,6 +252,10 @@
     <string name="settings_theme_mode_system">Seguir o sistema</string>
     <string name="settings_theme_mode_light">Claro</string>
     <string name="settings_theme_mode_dark">Escuro</string>
+    <string name="settings_theme_pure_black">Fundo preto puro</string>
+    <string name="settings_theme_pure_black_summary">Usar um fundo preto puro no modo escuro</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navegação</string>
     <string name="settings_monet">Ativar Monet</string>
     <string name="settings_key_color">Cor principal</string>
     <string name="settings_key_color_default">Predefinição</string>
