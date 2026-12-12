@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -120,9 +121,17 @@ object BlobDownloadHandler {
     }
 
     private fun closeDownload(downloadId: String) {
-        pendingDownloads.remove(downloadId)?.let { download ->
-            runCatching { download.outputStream.close() }
-            runCatching { download.tempFile.delete() }
+        val download = pendingDownloads.remove(downloadId) ?: return
+        try {
+            download.outputStream.close()
+        } catch (error: IOException) {
+            Log.w("BlobDownloadHandler", "Could not close temporary download", error)
+        } finally {
+            try {
+                if (!download.tempFile.delete()) Log.w("BlobDownloadHandler", "Could not delete temporary download")
+            } catch (error: SecurityException) {
+                Log.w("BlobDownloadHandler", "Could not delete temporary download", error)
+            }
         }
     }
 
@@ -153,8 +162,13 @@ object BlobDownloadHandler {
         private val onClose: () -> Unit,
     ) : FilterInputStream(input) {
         override fun close() {
-            runCatching { super.close() }
-            onClose()
+            try {
+                super.close()
+            } catch (error: IOException) {
+                Log.w("BlobDownloadHandler", "Could not close download response", error)
+            } finally {
+                onClose()
+            }
         }
     }
 }

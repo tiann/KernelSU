@@ -1,6 +1,7 @@
 package me.weishu.kernelsu.ui.viewmodel
 
 import android.os.Build
+import android.os.SystemClock
 import android.system.Os
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,16 +31,37 @@ class HomeViewModel(
     private val settingsRepo: SettingsRepository = SettingsRepositoryImpl()
 ) : ViewModel() {
 
+    private companion object {
+        const val UPDATE_CHECK_INTERVAL_MILLIS = 60 * 60 * 1_000L
+        const val UPDATE_RETRY_INTERVAL_MILLIS = 5 * 60 * 1_000L
+    }
+
     private val _uiState = MutableStateFlow(buildState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private var updateCheckInProgress = false
+    private var nextUpdateCheckAt = 0L
 
     fun refresh() {
         viewModelScope.launch {
             val baseState = withContext(Dispatchers.IO) { buildState() }
-            _uiState.update { baseState }
-            if (baseState.checkUpdateEnabled) {
-                val latestVersionInfo = withContext(Dispatchers.IO) { checkNewVersion() }
-                _uiState.update { it.copy(latestVersionInfo = latestVersionInfo) }
+            _uiState.update { baseState.copy(latestVersionInfo = it.latestVersionInfo) }
+            if (!baseState.checkUpdateEnabled || updateCheckInProgress ||
+                SystemClock.elapsedRealtime() < nextUpdateCheckAt
+            ) return@launch
+
+            updateCheckInProgress = true
+            try {
+                val latestVersionInfo = checkNewVersion()
+                val interval = if (latestVersionInfo.versionCode > 0) {
+                    _uiState.update { it.copy(latestVersionInfo = latestVersionInfo) }
+                    UPDATE_CHECK_INTERVAL_MILLIS
+                } else {
+                    UPDATE_RETRY_INTERVAL_MILLIS
+                }
+                nextUpdateCheckAt = SystemClock.elapsedRealtime() + interval
+            } finally {
+                updateCheckInProgress = false
             }
         }
     }

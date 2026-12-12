@@ -137,4 +137,8 @@
     <string name="profile_flags_desc_no_new_privs">Impedisce un\'ulteriore escalation dei privilegi tramite KernelSU nel contesto di questo profilo root.</string>
     <string name="install_force_backup">Esegui backup come immagine originale</string>
     <string name="install_force_backup_summary">Assicurati che l\'immagine di boot selezionata sia l\'immagine originale</string>
+    <string name="settings_theme_pure_black">Sfondo nero puro</string>
+    <string name="settings_theme_pure_black_summary">Usa uno sfondo nero puro in modalità scura</string>
+    <string name="settings_theme_group_interface">Interfaccia</string>
+    <string name="settings_theme_group_navigation">Navigazione</string>
 </resources>

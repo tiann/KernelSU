@@ -86,4 +86,8 @@
     <string name="require_manager_version">व्यवस्थापक अपडेट करणे आवश्यक आहे.</string>
     <string name="require_kernel_version">कर्नल अपडेट करणे आवश्यक आहे. इंस्टॉल करण्यासाठी टॅप करा.</string>
     <string name="require_kernel_version_gki">कर्नल अपडेट करणे आवश्यक आहे.</string>
+    <string name="settings_theme_pure_black">पूर्णपणे काळी पार्श्वभूमी</string>
+    <string name="settings_theme_pure_black_summary">गडद मोडमध्ये पूर्णपणे काळी पार्श्वभूमी वापरा</string>
+    <string name="settings_theme_group_interface">इंटरफेस</string>
+    <string name="settings_theme_group_navigation">नेव्हिगेशन</string>
 </resources>

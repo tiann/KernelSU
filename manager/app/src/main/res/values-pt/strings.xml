@@ -87,4 +87,8 @@ Junte-se ao nosso canal %2$s</string>
     <string name="profile_flags_desc_no_new_privs">Impede uma escalada adicional de privilégios via KernelSU dentro do contexto deste perfil root.</string>
     <string name="install_force_backup">Fazer backup como imagem original</string>
     <string name="install_force_backup_summary">Certifique-se de que a imagem de boot selecionada seja a imagem original</string>
+    <string name="settings_theme_pure_black">Fundo preto puro</string>
+    <string name="settings_theme_pure_black_summary">Usar um fundo preto puro no modo escuro</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navegação</string>
 </resources>

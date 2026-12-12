@@ -161,7 +161,6 @@
     <string name="settings_pager_gesture_mode">页面切换手势</string>
     <string name="settings_pager_gesture_native">默认</string>
     <string name="settings_pager_gesture_cross_axis">跨轴拦截</string>
-    <string name="settings_pager_gesture_ios_like">iOS 风格</string>
     <string name="settings_module_check_update">检查模块更新</string>
     <string name="grant_root_failed">获取 Root 失败！</string>
     <string name="home_pr_build_warning">当前为 PR 调试构建，请勿在生产环境中使用！</string>
@@ -225,6 +224,10 @@
     <string name="settings_theme_mode_system">跟随系统</string>
     <string name="settings_theme_mode_light">浅色</string>
     <string name="settings_theme_mode_dark">深色</string>
+    <string name="settings_theme_pure_black">纯黑背景</string>
+    <string name="settings_theme_pure_black_summary">深色模式下使用纯黑背景</string>
+    <string name="settings_theme_group_interface">界面</string>
+    <string name="settings_theme_group_navigation">导航</string>
     <string name="settings_monet">启用 Monet 颜色</string>
     <string name="settings_key_color">强调色</string>
     <string name="settings_key_color_default">默认</string>
@@ -233,7 +236,7 @@
     <string name="settings_page_scale">界面缩放</string>
     <string name="settings_page_scale_summary">调整全局显示比例</string>
     <string name="settings_module_description_max_lines">模块描述最大行数</string>
-    <string name="settings_module_description_max_lines_summary">超过此行数的模块介绍将自动折叠，点击卡片可展开全文</string>
+    <string name="settings_module_description_max_lines_summary">超出行数的描述自动折叠，点按卡片展开全文</string>
     <string name="unit_lines">行</string>
     <string name="settings_color_spec">色彩标准</string>
     <string name="settings_color_style">色彩风格</string>
@@ -279,9 +282,6 @@
     <string name="settings_enable_blur">模糊</string>
     <string name="settings_enable_blur_summary">启用顶栏和底栏的模糊效果</string>
     <string name="settings_floating_bottom_bar">悬浮底栏</string>
-    <string name="settings_floating_bottom_bar_summary">使用 Apple 风格的悬浮底栏</string>
-    <string name="settings_enable_glass">液态玻璃</string>
-    <string name="settings_enable_glass_summary">启用悬浮底栏的液态玻璃效果</string>
     <string name="show_only_primary_user_apps">只显示主用户应用</string>
     <string name="settings_auto_jailbreak">自动越狱</string>
     <string name="settings_auto_jailbreak_summary">开机检测到 Permissive SELinux 时自动使用 Magica 提权。需要授予本应用自启动权限！</string>

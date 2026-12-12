@@ -1,12 +1,13 @@
 package me.weishu.kernelsu.ui.screen.module
 
 import android.content.Context
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,7 +32,7 @@ class ModuleShortcutState internal constructor(
     var moduleId by mutableStateOf(moduleId)
         private set
 
-    var name by mutableStateOf(name)
+    val nameField = TextFieldState(name)
 
     var iconUri by mutableStateOf(iconUri)
         private set
@@ -62,7 +63,7 @@ class ModuleShortcutState internal constructor(
 
     fun bindModule(module: Module) {
         moduleId = module.id
-        name = module.name
+        nameField.setTextAndPlaceCursorAtEnd(module.name)
         iconUri = null
         selectedType = null
         supportsActionShortcut = module.hasActionScript
@@ -80,10 +81,6 @@ class ModuleShortcutState internal constructor(
         iconUri = defaultIconFor(type)
     }
 
-    fun updateName(value: String) {
-        name = value
-    }
-
     fun updateIconUri(value: String?) {
         iconUri = value
     }
@@ -95,6 +92,7 @@ class ModuleShortcutState internal constructor(
     fun createShortcut(context: Context) {
         val currentModuleId = moduleId
         val type = selectedType
+        val name = nameField.text.toString()
         if (currentModuleId.isNullOrBlank() || name.isBlank() || type == null) {
             return
         }
@@ -139,7 +137,7 @@ class ModuleShortcutState internal constructor(
             save = {
                 listOf(
                     it.moduleId,
-                    it.name,
+                    it.nameField.text.toString(),
                     it.iconUri,
                     it.selectedType?.name,
                     it.supportsActionShortcut,
@@ -205,5 +203,5 @@ fun rememberModuleShortcutState(
         }
     }
 
-    return remember(state) { state }
+    return state
 }

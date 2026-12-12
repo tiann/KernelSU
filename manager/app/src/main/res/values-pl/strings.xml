@@ -164,6 +164,10 @@
     <string name="settings_theme_mode_system">Taki jak w systemie</string>
     <string name="settings_theme_mode_light">Jasny</string>
     <string name="settings_theme_mode_dark">Ciemny</string>
+    <string name="settings_theme_pure_black">Idealnie czarne tło</string>
+    <string name="settings_theme_pure_black_summary">Używaj idealnie czarnego tła w trybie ciemnym</string>
+    <string name="settings_theme_group_interface">Interfejs</string>
+    <string name="settings_theme_group_navigation">Nawigacja</string>
     <string name="settings_key_color">Kolor przycisków</string>
     <string name="settings_key_color_default">Domyślny</string>
     <string name="color_blue">Niebieski</string>

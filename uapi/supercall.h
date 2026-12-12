@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 #ifndef __KSU_UAPI_SUPERCALL_H
 #define __KSU_UAPI_SUPERCALL_H
 
@@ -11,7 +12,8 @@
 // 4: add KSU_GET_INFO_FLAG_BUNDLED
 // 5: add EVENT_SERVICES with a start/skip result
 // 6: add KSU_IOCTL_LOOKUP_SYMBOLS and KSU_GET_INFO_FLAG_PREINIT; modules.rc and preinit may live under /metadata/vold/ksu
-static const __u32 KERNEL_SU_UAPI_VERSION = 6;
+// 7: UID policy snapshots and change notifications
+static const __u32 KERNEL_SU_UAPI_VERSION = 7;
 
 /* Magic numbers for reboot hook to install fd */
 static const __u32 KSU_INSTALL_MAGIC1 = 0xDEADBEEF;
@@ -74,6 +76,10 @@ struct ksu_sepolicy_cmd_hdr {
 
 struct ksu_check_safemode_cmd {
     __u8 in_safe_mode; /* Output: true if in safe mode, false otherwise */
+};
+
+struct ksu_check_fastbootd_cmd {
+    __u8 requested; /* Output: true if fastbootd rescue was requested */
 };
 
 /* deprecated */
@@ -156,6 +162,46 @@ struct ksu_get_sulog_fd_cmd {
     __u32 flags; /* Input: reserved for future use, must be 0 */
 };
 
+/* UID grants do not include checks that depend on a particular process. */
+struct ksu_uid_policy {
+    __u32 uid;
+    __u8 allow_su; /* Effective UID grant */
+    __u8 umount_modules; /* Effective module unmount policy */
+    __u16 reserved;
+};
+
+/*
+ * Returns all recorded UIDs except the default profile at UID 9999.
+ * Entries and metadata describe one generation. Entry order is not defined.
+ * Generations belong to the current kernel module instance, not persistent storage.
+ * On ENOSPC, count and metadata are returned without copying any entries.
+ */
+struct ksu_get_uid_policy_snapshot_cmd {
+    __aligned_u64 entries; /* Input: pointer to ksu_uid_policy array */
+    __aligned_u64 generation; /* Output: snapshot generation */
+    __u32 capacity; /* Input: array capacity in entries */
+    __u32 count; /* Output: required entry count */
+    __u32 manager_appid; /* Output: 0xffffffff if no manager */
+    __u8 default_umount_modules; /* Output: default for ordinary unrecorded UIDs */
+    __u8 reserved[3]; /* Input: must be 0; output: 0 */
+};
+
+/*
+ * Returns a CLOEXEC fd. poll reports POLLIN when generation has changed.
+ * read returns one ksu_uid_policy_event and only then advances this fd's
+ * generation. Read the event before fetching a new snapshot. Changes may be
+ * combined. Independent fds have independent cursors; dup shares a cursor.
+ */
+struct ksu_get_uid_policy_event_fd_cmd {
+    __aligned_u64 generation; /* Input: last snapshot generation, or 0 for an initial event */
+    __u32 flags; /* Input: must be 0 */
+    __u32 reserved; /* Input: must be 0 */
+};
+
+struct ksu_uid_policy_event {
+    __aligned_u64 generation;
+};
+
 /*
  * Batch kernel image symbol lookup. Returns the number of symbols found; the
  * address of a symbol that does not exist in the running kernel is set to 0.
@@ -205,5 +251,8 @@ static const __u32 KSU_IOCTL_SET_INIT_PGRP = _IO('K', 19);
 static const __u32 KSU_IOCTL_GET_SULOG_FD = _IOW('K', 20, struct ksu_get_sulog_fd_cmd);
 static const __u32 KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT = _IO('K', 21);
 static const __u32 KSU_IOCTL_LOOKUP_SYMBOLS = _IOW('K', 22, struct ksu_lookup_symbols_cmd);
+static const __u32 KSU_IOCTL_CHECK_FASTBOOTD = _IOC(_IOC_READ, 'K', 23, 0);
+static const __u32 KSU_IOCTL_GET_UID_POLICY_SNAPSHOT = _IOWR('K', 24, struct ksu_get_uid_policy_snapshot_cmd);
+static const __u32 KSU_IOCTL_GET_UID_POLICY_EVENT_FD = _IOW('K', 25, struct ksu_get_uid_policy_event_fd_cmd);
 
 #endif

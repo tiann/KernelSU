@@ -27,7 +27,11 @@ import me.weishu.kernelsu.ui.navigation3.LocalNavigator
 import me.weishu.kernelsu.ui.util.reboot
 
 @Composable
-fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
+fun FlashScreen(
+    flashIt: FlashIt,
+    onBackEnabledChange: (Boolean) -> Unit,
+    onModuleFlashFinished: () -> Unit,
+) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -40,9 +44,12 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
     // Soft reboot keeps the jailbreak and still applies modules
     val softReboot = flashIt is FlashIt.FlashModules && isSoftRebootPreferred()
     var flashingEnabled by rememberSaveable { mutableStateOf(!needJailbreakWarning) }
+    var warningDismissed by remember { mutableStateOf(false) }
     val uiMode = LocalUiMode.current
     val snackbarHost = remember { SnackbarHostState() }
     val backEnabled = flashingStatus != FlashingStatus.FLASHING
+
+    fun isWarningPending() = needJailbreakWarning && !flashingEnabled && !warningDismissed
 
     SideEffect { onBackEnabledChange(backEnabled) }
     NavigationBackHandler(
@@ -67,7 +74,10 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
         logContent = logContent,
         onTextUpdate = { text = it },
         onShowRebootChange = { showRebootAction = it },
-        onFlashingStatusChange = { flashingStatus = it },
+        onFlashingStatusChange = { status ->
+            flashingStatus = status
+            if (flashIt is FlashIt.FlashModules) onModuleFlashFinished()
+        },
         enabled = flashingEnabled,
     )
 
@@ -75,7 +85,7 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
         text = text,
         showRebootAction = showRebootAction,
         flashingStatus = flashingStatus,
-        showJailbreakWarning = needJailbreakWarning && !flashingEnabled,
+        showJailbreakWarning = isWarningPending(),
         rebootLabelRes = if (softReboot) R.string.reboot_soft else R.string.reboot,
         actionInProgress = actionInProgress,
     )
@@ -91,8 +101,13 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
             }
         },
         onClose = dropUnlessResumed { navigator.pop() },
-        onConfirmJailbreakWarning = { flashingEnabled = true },
-        onDismissJailbreakWarning = dropUnlessResumed { navigator.pop() },
+        onConfirmJailbreakWarning = { if (isWarningPending()) flashingEnabled = true },
+        onDismissJailbreakWarning = dropUnlessResumed {
+            if (isWarningPending()) {
+                warningDismissed = true
+                navigator.pop()
+            }
+        },
     )
 
     when (LocalUiMode.current) {

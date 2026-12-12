@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.byValue
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,7 +35,6 @@ import me.weishu.kernelsu.ui.component.material.SegmentedListItem
 import me.weishu.kernelsu.ui.component.material.SegmentedTextField
 import me.weishu.kernelsu.ui.component.profile.dialogs.MultiSelectDialog
 import me.weishu.kernelsu.ui.component.profile.dialogs.SingleSelectDialog
-import me.weishu.kernelsu.ui.util.isSepolicyValid
 
 @Composable
 fun RootProfileConfigMaterial(
@@ -103,14 +105,17 @@ fun RootProfileConfigMaterial(
             enabled = enabled,
             context = profile.context,
             rules = profile.rules,
-            onContextChange = { domain ->
-                onProfileChange(profile.copy(context = domain, rootUseDefault = false))
-            },
-            onRulesChange = { rules ->
-                onProfileChange(profile.copy(rules = rules, rootUseDefault = false))
+            onSELinuxChange = { domain, rules ->
+                onProfileChange(profile.copy(context = domain, rules = rules, rootUseDefault = false))
             }
         )
     }
+}
+
+private val ProfileIdInputTransformation = InputTransformation.byValue { _, proposed ->
+    val text = proposed.toString()
+    val normalized = (text.toIntOrNull() ?: 0).toString()
+    if (normalized == text) proposed else normalized
 }
 
 @Composable
@@ -128,18 +133,20 @@ private fun UidGidPanel(
                 SegmentedTextField(
                     enabled = enabled,
                     value = uid.toString(),
-                    onValueChange = { onUidChange(it.toIntOrNull() ?: 0) },
+                    onValueChange = { onUidChange(it.toInt()) },
                     label = "UID",
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    inputTransformation = ProfileIdInputTransformation,
                 )
             },
             {
                 SegmentedTextField(
                     enabled = enabled,
                     value = gid.toString(),
-                    onValueChange = { onGidChange(it.toIntOrNull() ?: 0) },
+                    onValueChange = { onGidChange(it.toInt()) },
                     label = "GID",
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    inputTransformation = ProfileIdInputTransformation,
                 )
             }
         )
@@ -372,8 +379,7 @@ private fun SELinuxPanel(
     enabled: Boolean,
     context: String,
     rules: String,
-    onContextChange: (String) -> Unit,
-    onRulesChange: (String) -> Unit
+    onSELinuxChange: (domain: String, rules: String) -> Unit,
 ) {
     val showDialog = remember { mutableStateOf(false) }
 
@@ -381,9 +387,8 @@ private fun SELinuxPanel(
         SELinuxDialog(
             domain = context,
             rules = rules,
-            onConfirm = { domain, r ->
-                onContextChange(domain)
-                onRulesChange(r)
+            onConfirm = { domain, rules ->
+                onSELinuxChange(domain, rules)
                 showDialog.value = false
             },
             onDismiss = { showDialog.value = false }
@@ -414,11 +419,10 @@ private fun SELinuxDialog(
     var currentDomain by remember { mutableStateOf(domain) }
     var currentRules by remember { mutableStateOf(rules) }
 
-    val isDomainValid = remember(currentDomain) {
-        val regex = Regex("^[a-z_]+:[a-z0-9_]+:[a-z0-9_]+(:[a-z0-9_]+)?$")
-        currentDomain.matches(regex)
-    }
-    val isRulesValid = remember(currentRules) { isSepolicyValid(currentRules) }
+    val draftDomain = currentDomain
+    val draftRules = currentRules
+    val isDomainValid = remember(draftDomain) { SELinuxDomainRegex.matches(draftDomain) }
+    val rulesValidity = rememberSepolicyValidity(draftRules)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -442,7 +446,7 @@ private fun SELinuxDialog(
                     value = currentRules,
                     onValueChange = { currentRules = it },
                     label = { Text(stringResource(R.string.profile_selinux_rules)) },
-                    isError = !isRulesValid,
+                    isError = rulesValidity == false,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii
@@ -454,8 +458,12 @@ private fun SELinuxDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(currentDomain, currentRules) },
-                enabled = isDomainValid && isRulesValid
+                onClick = {
+                    if (draftDomain == currentDomain && draftRules == currentRules) {
+                        onConfirm(draftDomain, draftRules)
+                    }
+                },
+                enabled = isDomainValid && rulesValidity == true,
             ) {
                 Text(stringResource(R.string.confirm))
             }

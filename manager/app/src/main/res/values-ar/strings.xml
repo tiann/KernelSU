@@ -144,4 +144,8 @@
     <string name="profile_flags_desc_no_new_privs">يمنع المزيد من تصعيد الصلاحيات عبر KernelSU من داخل سياق ملف تعريف الروت هذا.</string>
     <string name="install_force_backup">نسخ احتياطي كصورة أصلية</string>
     <string name="install_force_backup_summary">يرجى التأكد من أن صورة boot التي اخترتها هي الصورة الأصلية</string>
+    <string name="settings_theme_pure_black">خلفية سوداء خالصة</string>
+    <string name="settings_theme_pure_black_summary">استخدم خلفية سوداء خالصة في الوضع الداكن</string>
+    <string name="settings_theme_group_interface">الواجهة</string>
+    <string name="settings_theme_group_navigation">التنقل</string>
 </resources>

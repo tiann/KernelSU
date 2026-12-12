@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -33,22 +33,23 @@ import me.weishu.kernelsu.profile.Groups
 import me.weishu.kernelsu.toRawFlags
 import me.weishu.kernelsu.toRootProfileFlags
 import me.weishu.kernelsu.ui.component.miuix.SuperEditArrow
-import me.weishu.kernelsu.ui.util.isSepolicyValid
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 @Composable
 fun RootProfileConfigMiuix(
     modifier: Modifier = Modifier,
-    fixedName: Boolean,
     enabled: Boolean = true,
     profile: Natives.Profile,
     onProfileChange: (Natives.Profile) -> Unit,
@@ -56,15 +57,6 @@ fun RootProfileConfigMiuix(
     Column(
         modifier = modifier
     ) {
-        if (!fixedName) {
-            TextField(
-                enabled = enabled,
-                label = stringResource(R.string.profile_name),
-                value = profile.name,
-                onValueChange = { onProfileChange(profile.copy(name = it)) }
-            )
-        }
-
         SuperEditArrow(
             enabled = enabled,
             title = "UID",
@@ -174,7 +166,8 @@ private fun GroupsPanel(
 
     val currentSelection = remember(selected) { mutableStateOf(selected.toSet()) }
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = showDialog.value,
         title = stringResource(R.string.profile_groups),
         summary = "${currentSelection.value.size} / 32",
@@ -208,24 +201,26 @@ private fun GroupsPanel(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             currentSelection.value = selected.toSet()
                             showDialog.value = false
                         },
-                        text = stringResource(android.R.string.cancel),
                         modifier = Modifier.weight(1f),
-                    )
+                    ) {
+                        Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                    }
                     Spacer(modifier = Modifier.width(20.dp))
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             closeSelection(currentSelection.value)
                             showDialog.value = false
                         },
-                        text = stringResource(R.string.confirm),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }
@@ -253,7 +248,8 @@ private fun MountNameSpacePanel(
     profile: Natives.Profile,
     onMntNamespaceChange: (namespaceType: Int) -> Unit
 ) {
-    OverlayDropdownPreference(
+    GlassDropdownPreference(
+        backdrop = LocalPageBackdrop.current,
         enabled = enabled,
         title = stringResource(id = R.string.profile_namespace),
         items = listOf(
@@ -281,7 +277,8 @@ private fun RootProfileFlagPanel(
 
     val currentSelection = remember(selected) { mutableStateOf(selected.toSet()) }
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = showDialog.value,
         title = stringResource(R.string.profile_flags),
         onDismissRequest = { showDialog.value = false },
@@ -314,24 +311,26 @@ private fun RootProfileFlagPanel(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             showDialog.value = false
                             currentSelection.value = selected.toSet()
                         },
-                        text = stringResource(android.R.string.cancel),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                    }
                     Spacer(modifier = Modifier.width(20.dp))
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             closeSelection(currentSelection.value.toList())
                             showDialog.value = false
                         },
-                        text = stringResource(R.string.confirm),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }
@@ -367,7 +366,8 @@ private fun CapsPanel(
 
     val currentSelection = remember(selected) { mutableStateOf(selected.toSet()) }
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = showDialog.value,
         title = stringResource(R.string.profile_capabilities),
         onDismissRequest = { showDialog.value = false },
@@ -400,24 +400,26 @@ private fun CapsPanel(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             showDialog.value = false
                             currentSelection.value = selected.toSet()
                         },
-                        text = stringResource(android.R.string.cancel),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                    }
                     Spacer(modifier = Modifier.width(20.dp))
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
                             closeSelection(currentSelection.value)
                             showDialog.value = false
                         },
-                        text = stringResource(R.string.confirm),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }
@@ -447,30 +449,27 @@ private fun SELinuxPanel(
 ) {
     val showDialog = remember { mutableStateOf(false) }
 
-    var domain by remember(profile.context) { mutableStateOf(profile.context) }
-    var rules by remember(profile.rules) { mutableStateOf(profile.rules) }
-
-    val isDomainValid = remember(domain) {
-        val regex = Regex("^[a-z_]+:[a-z0-9_]+:[a-z0-9_]+(:[a-z0-9_]+)?$")
-        domain.matches(regex)
-    }
-    val isRulesValid = remember(rules) { isSepolicyValid(rules) }
-
-    OverlayDialog(
+    val domainField = remember(profile.context) { TextFieldState(profile.context) }
+    val rulesField = remember(profile.rules) { TextFieldState(profile.rules) }
+    GlassDialog(
+        backdrop = LocalPageBackdrop.current,
         show = showDialog.value,
         title = stringResource(R.string.profile_selinux_context),
         onDismissRequest = { showDialog.value = false },
         content = {
+            val domain = domainField.text.toString()
+            val rules = rulesField.text.toString()
+            val isDomainValid = remember(domain) { SELinuxDomainRegex.matches(domain) }
+            val rulesValidity = rememberSepolicyValidity(rules, active = showDialog.value)
             Column(modifier = Modifier.heightIn(max = 500.dp)) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                    TextField(
-                        value = domain,
-                        onValueChange = { domain = it },
+                    GlassTextField(
+                        state = domainField,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
                         label = stringResource(id = R.string.profile_selinux_domain),
-                        colors = TextFieldDefaults.textFieldColors(
+                        colors = GlassTextFieldDefaults.textFieldColors(
                             borderColor = if (isDomainValid) {
                                 colorScheme.primary
                             } else {
@@ -481,17 +480,16 @@ private fun SELinuxPanel(
                             keyboardType = KeyboardType.Ascii,
                             imeAction = ImeAction.Next
                         ),
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine,
                     )
-                    TextField(
-                        value = rules,
-                        onValueChange = { rules = it },
+                    GlassTextField(
+                        state = rulesField,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
                         label = stringResource(id = R.string.profile_selinux_rules),
-                        colors = TextFieldDefaults.textFieldColors(
-                            borderColor = if (isRulesValid) {
+                        colors = GlassTextFieldDefaults.textFieldColors(
+                            borderColor = if (rulesValidity != false) {
                                 colorScheme.primary
                             } else {
                                 Color.Red.copy(alpha = if (isSystemInDarkTheme()) 0.3f else 0.6f)
@@ -500,29 +498,32 @@ private fun SELinuxPanel(
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
                         ),
-                        singleLine = false
                     )
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(
+                    GlassDialogButton(
                         onClick = { showDialog.value = false },
-                        text = stringResource(android.R.string.cancel),
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+                    }
                     Spacer(modifier = Modifier.width(20.dp))
-                    TextButton(
+                    GlassDialogButton(
                         onClick = {
-                            onSELinuxChange(domain, rules)
-                            showDialog.value = false
+                            if (domain.contentEquals(domainField.text) && rules.contentEquals(rulesField.text)) {
+                                onSELinuxChange(domain, rules)
+                                showDialog.value = false
+                            }
                         },
-                        text = stringResource(R.string.confirm),
-                        enabled = isDomainValid && isRulesValid,
+                        enabled = isDomainValid && rulesValidity == true,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                    }
                 }
             }
         }

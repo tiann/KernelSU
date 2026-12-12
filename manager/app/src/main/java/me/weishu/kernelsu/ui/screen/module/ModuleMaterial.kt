@@ -340,6 +340,7 @@ fun ModulePagerMaterial(
                 },
                 scrollBehavior = scrollBehavior,
                 searchContent = { bottomPadding, closeSearch ->
+                    if (uiState.magiskInstalled) return@SearchAppBar
                     val latestSearchResults = rememberUpdatedState(uiState.searchResults)
                     ScrollToTopOnChange(
                         searchListState,
@@ -487,7 +488,7 @@ private fun ModuleList(
     updateInfoMap: Map<String, ModuleUpdateInfo>,
     actions: ModuleActions,
     onModuleAddShortcut: (Module, ShortcutType) -> Unit,
-    closeSearch: () -> Unit? = {},
+    closeSearch: () -> Unit = {},
 ) {
     val loadingDialog = rememberLoadingDialog()
     LazyColumn(
@@ -531,7 +532,7 @@ private fun ModuleList(
                     }
                 },
                 onExecuteAction = { actions.onExecuteModuleAction(module) },
-                closeSearch = { closeSearch() }
+                closeSearch = closeSearch
             )
         }
     }
@@ -638,8 +639,7 @@ private fun ModuleShortcutSheet(
                 }
             }
             OutlinedTextField(
-                value = shortcutState.name,
-                onValueChange = shortcutState::updateName,
+                state = shortcutState.nameField,
                 label = { Text(stringResource(id = R.string.module_shortcut_name_label)) },
                 modifier = Modifier
                     .fillMaxWidth()

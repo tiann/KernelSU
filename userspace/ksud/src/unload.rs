@@ -36,7 +36,7 @@ fn find_su_domain_pids() -> Vec<i32> {
     pids
 }
 
-/// Find PIDs of processes holding ksu_driver or ksu_fdwrapper file descriptors.
+/// Find PIDs holding KernelSU driver, wrapper or UID policy file descriptors.
 /// Returns a list of PIDs excluding our own.
 fn find_ksu_fd_holders() -> Vec<i32> {
     let my_pid = std::process::id() as i32;
@@ -64,7 +64,10 @@ fn find_ksu_fd_holders() -> Vec<i32> {
             let link_path = fd_entry.path();
             if let Ok(target) = fs::read_link(&link_path) {
                 let target_str = target.to_string_lossy();
-                if target_str.contains("[ksu_driver") || target_str.contains("[ksu_fdwrapper]") {
+                if target_str.contains("[ksu_driver")
+                    || target_str.contains("[ksu_fdwrapper]")
+                    || target_str.contains("[ksu_uid_policy]")
+                {
                     pids.push(pid);
                     break;
                 }
@@ -83,7 +86,7 @@ fn kill_pids(pids: &[i32], signal: i32) {
     }
 }
 
-/// Close all ksu_driver and ksu_fdwrapper fds held by the current process.
+/// Close KernelSU driver, wrapper and UID policy fds held by the current process.
 fn close_ksu_fds() {
     let Ok(entries) = fs::read_dir("/proc/self/fd") else {
         return;
@@ -95,7 +98,10 @@ fn close_ksu_fds() {
         };
         if let Ok(target) = fs::read_link(entry.path()) {
             let target_str = target.to_string_lossy();
-            if target_str.contains("[ksu_driver") || target_str.contains("[ksu_fdwrapper]") {
+            if target_str.contains("[ksu_driver")
+                || target_str.contains("[ksu_fdwrapper]")
+                || target_str.contains("[ksu_uid_policy]")
+            {
                 info!("unload: closing fd {fd} -> {target_str}");
                 unsafe {
                     libc::close(fd);
@@ -136,7 +142,7 @@ pub fn unload() -> Result<()> {
         kill_pids(&fd_pids, libc::SIGKILL);
     }
 
-    // 3. Close all our own ksu_driver and ksu_fdwrapper fds
+    // 3. Close all our own KernelSU fds
     info!("unload: closing all ksu fds...");
     close_ksu_fds();
 

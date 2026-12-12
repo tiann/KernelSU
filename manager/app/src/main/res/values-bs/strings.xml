@@ -89,4 +89,8 @@
     <string name="profile_flags_desc_no_new_privs">Sprječava daljnju eskalaciju privilegija putem KernelSU-a unutar konteksta ovog root profila.</string>
     <string name="install_force_backup">Napravi sigurnosnu kopiju kao fabričku sliku</string>
     <string name="install_force_backup_summary">Uvjerite se da je odabrana boot slika fabrička slika</string>
+    <string name="settings_theme_pure_black">Potpuno crna pozadina</string>
+    <string name="settings_theme_pure_black_summary">Koristi potpuno crnu pozadinu u tamnom načinu</string>
+    <string name="settings_theme_group_interface">Sučelje</string>
+    <string name="settings_theme_group_navigation">Navigacija</string>
 </resources>

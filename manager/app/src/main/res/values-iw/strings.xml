@@ -87,4 +87,8 @@
     <string name="profile_flags_desc_no_new_privs">מונע הסלמת הרשאות נוספת דרך KernelSU מתוך ההקשר של פרופיל root זה.</string>
     <string name="install_force_backup">גבה כתמונת מקור</string>
     <string name="install_force_backup_summary">אנא ודא שתמונת האתחול שבחרת היא תמונת המקור</string>
+    <string name="settings_theme_pure_black">רקע שחור לחלוטין</string>
+    <string name="settings_theme_pure_black_summary">שימוש ברקע שחור לחלוטין במצב כהה</string>
+    <string name="settings_theme_group_interface">ממשק</string>
+    <string name="settings_theme_group_navigation">ניווט</string>
 </resources>

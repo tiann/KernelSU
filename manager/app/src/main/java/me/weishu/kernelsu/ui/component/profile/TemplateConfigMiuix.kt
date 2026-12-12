@@ -10,12 +10,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.ui.util.LocalPageBackdrop
 import me.weishu.kernelsu.ui.util.listAppProfileTemplates
 import me.weishu.kernelsu.ui.util.setSepolicy
 import me.weishu.kernelsu.ui.viewmodel.getTemplateInfoById
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -51,12 +53,13 @@ fun TemplateConfigMiuix(
         val template = profile.rootTemplate ?: profileTemplates[0]
 
         Column(modifier = modifier) {
-            OverlayDropdownPreference(
+            GlassDropdownPreference(
+                backdrop = LocalPageBackdrop.current,
                 title = stringResource(R.string.profile_template),
                 items = profileTemplates,
                 selectedIndex = profileTemplates.indexOf(template).takeIf { it >= 0 } ?: 0,
                 onSelectedIndexChange = { index ->
-                    if (index < 0 || index >= profileTemplates.size) return@OverlayDropdownPreference
+                    if (index < 0 || index >= profileTemplates.size) return@GlassDropdownPreference
                     val selected = profileTemplates[index]
                     val templateInfo = getTemplateInfoById(selected)
                     if (templateInfo != null && setSepolicy(selected, templateInfo.rules.joinToString("\n"))) {
@@ -74,7 +77,7 @@ fun TemplateConfigMiuix(
                         )
                     }
                 },
-                maxHeight = 280.dp
+                sizing = GlassPopupSizing(maxHeight = 280.dp),
             )
             ArrowPreference(
                 title = stringResource(R.string.app_profile_template_view),

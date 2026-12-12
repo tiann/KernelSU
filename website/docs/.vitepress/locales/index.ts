@@ -7,6 +7,9 @@ import id_ID from './id_ID'
 import ja_JP from './ja_JP'
 import ru_RU from './ru_RU'
 import pt_BR from './pt_BR'
+import es_ES from './es_ES'
+import hi_IN from './hi_IN'
+import bn_BD from './bn_BD'
 
 export default defineConfig({
   locales: {
@@ -57,6 +60,24 @@ export default defineConfig({
       lang: pt_BR.lang,
       themeConfig: pt_BR.themeConfig,
       description: pt_BR.description
+    },
+    es_ES: {
+      label: 'Español',
+      lang: es_ES.lang,
+      themeConfig: es_ES.themeConfig,
+      description: es_ES.description
+    },
+    hi_IN: {
+      label: 'हिन्दी',
+      lang: hi_IN.lang,
+      themeConfig: hi_IN.themeConfig,
+      description: hi_IN.description
+    },
+    bn_BD: {
+      label: 'বাংলা',
+      lang: bn_BD.lang,
+      themeConfig: bn_BD.themeConfig,
+      description: bn_BD.description
     }
   }
 })

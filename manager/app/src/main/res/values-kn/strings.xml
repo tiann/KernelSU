@@ -73,4 +73,8 @@
     <string name="profile_flags_desc_no_new_privs">ಈ ರೂಟ್ ಪ್ರೊಫೈಲ್‌ನ ಸಂದರ್ಭದೊಳಗೆ KernelSU ಮುಖಾಂತರ ಹೆಚ್ಚಿನ ಹಕ್ಕು ಏರಿಕೆಯನ್ನು ತಡೆಯುತ್ತದೆ.</string>
     <string name="install_force_backup">ಮೂಲ ಇಮೇಜ್ ಆಗಿ ಬ್ಯಾಕಪ್ ಮಾಡಿ</string>
     <string name="install_force_backup_summary">ದಯವಿಟ್ಟು ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ boot ಇಮೇಜ್ ಮೂಲ ಇಮೇಜ್ ಆಗಿದೆ ಎಂದು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ</string>
+    <string name="settings_theme_pure_black">ಅಪ್ಪಟ ಕಪ್ಪು ಹಿನ್ನೆಲೆ</string>
+    <string name="settings_theme_pure_black_summary">ಡಾರ್ಕ್ ಮೋಡ್‌ನಲ್ಲಿ ಅಪ್ಪಟ ಕಪ್ಪು ಹಿನ್ನೆಲೆಯನ್ನು ಬಳಸಿ</string>
+    <string name="settings_theme_group_interface">ಇಂಟರ್‌ಫೇಸ್</string>
+    <string name="settings_theme_group_navigation">ನ್ಯಾವಿಗೇಷನ್</string>
 </resources>

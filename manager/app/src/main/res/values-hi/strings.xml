@@ -88,4 +88,8 @@
     <string name="profile_flags_desc_no_new_privs">इस रूट प्रोफाइल के संदर्भ में KernelSU के माध्यम से आगे विशेषाधिकार बढ़ाने से रोकता है।</string>
     <string name="install_force_backup">स्टॉक इमेज के रूप में बैकअप करें</string>
     <string name="install_force_backup_summary">कृपया सुनिश्चित करें कि आपने जो boot इमेज चुनी है वह स्टॉक इमेज है</string>
+    <string name="settings_theme_pure_black">पूरी तरह काली पृष्ठभूमि</string>
+    <string name="settings_theme_pure_black_summary">डार्क मोड में पूरी तरह काली पृष्ठभूमि इस्तेमाल करें</string>
+    <string name="settings_theme_group_interface">इंटरफ़ेस</string>
+    <string name="settings_theme_group_navigation">नेविगेशन</string>
 </resources>

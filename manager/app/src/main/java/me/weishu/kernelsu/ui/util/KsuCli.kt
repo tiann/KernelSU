@@ -144,12 +144,17 @@ fun install() {
     Log.w(TAG, "install result: $result, cost: ${SystemClock.elapsedRealtime() - start}ms")
 }
 
-fun listModules(): String {
+fun listModules(requireSuccess: Boolean = false): String {
     val shell = getRootShell()
 
-    val out = shell.newJob()
-        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec().out
-    return out.joinToString("\n").ifBlank { "[]" }
+    val result = shell.newJob()
+        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec()
+    if (requireSuccess) {
+        check(result.isSuccess) { "ksud module list failed with code ${result.code}" }
+    }
+    val output = result.out.joinToString("\n")
+    // Strict callers must parse the real output, including blank or malformed JSON.
+    return if (requireSuccess) output else output.ifBlank { "[]" }
 }
 
 fun getModuleCount(): Int {
@@ -639,15 +644,9 @@ fun hasMagisk(): Boolean {
     return result.isSuccess
 }
 
-fun isSepolicyValid(rules: String?): Boolean {
-    if (rules == null) {
-        return true
-    }
+suspend fun isSepolicyValid(rules: String): Boolean = withContext(Dispatchers.IO) {
     val shell = getRootShell()
-    val result =
-        shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").to(ArrayList(), null)
-            .exec()
-    return result.isSuccess
+    shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").exec().isSuccess
 }
 
 fun getSepolicy(pkg: String): String {
