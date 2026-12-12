@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.IKsuInterface
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.data.model.AppInfo
+import me.weishu.kernelsu.data.model.AppList
+import me.weishu.kernelsu.data.model.InstalledPackage
 import me.weishu.kernelsu.data.model.WEBVIEW_ZYGOTE_PROFILE_KEY
 import me.weishu.kernelsu.data.model.WEBVIEW_ZYGOTE_UID
 import me.weishu.kernelsu.ksuApp
@@ -31,7 +33,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
         private const val TAG = "SuperUserRepository"
     }
 
-    override suspend fun getAppList(): Result<Pair<List<AppInfo>, List<Int>>> = withContext(Dispatchers.IO) {
+    override suspend fun getAppList(): Result<AppList> = withContext(Dispatchers.IO) {
         runCatching {
             if (!KsuCli.SHELL.isRoot) {
                 return@withContext Result.failure(
@@ -75,20 +77,23 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                     iface.getPackages(0)
                 }
 
-                val packages = slice.list
-                val newApps = packages.filter {
-                    val ai = it.applicationInfo ?: return@filter false
-                    ai.uid != WEBVIEW_ZYGOTE_UID &&
-                            (ai.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
-                }.map {
-                    val appInfo = it.applicationInfo!!
-                    val profile = Natives.getAppProfile(it.packageName, appInfo.uid)
-                    AppInfo(
-                        label = appInfo.loadLabel(pm).toString(),
-                        packageInfo = it,
-                        profile = profile,
+                val webUIPackages = mutableListOf<InstalledPackage>()
+                val suApps = mutableListOf<AppInfo>()
+                for (pkg in slice.list) {
+                    val app = pkg.applicationInfo ?: continue
+                    val hasCode = (app.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
+                    if (!hasCode && app.isResourceOverlay) continue
+
+                    val installed = InstalledPackage(pkg, app, pm)
+                    webUIPackages += installed
+
+                    if (!hasCode || app.uid == WEBVIEW_ZYGOTE_UID) continue
+                    suApps += AppInfo(
+                        label = installed.label,
+                        packageInfo = pkg,
+                        profile = Natives.getAppProfile(pkg.packageName, app.uid),
                     )
-                }.toMutableList()
+                }
 
                 // WebView Zygote is a single system UID, not a per-user package. Reuse the system icon.
                 val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
@@ -98,7 +103,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                     packageName = ""
                     applicationInfo = systemInfo
                 }
-                newApps += AppInfo(
+                suApps += AppInfo(
                     label = "WebView Zygote",
                     packageInfo = placeholder,
                     profile = Natives.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
@@ -107,7 +112,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                 )
 
                 Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}")
-                Pair(newApps, idsArray.toList())
+                AppList(webUIPackages, suApps, idsArray.toList())
             } finally {
                 withContext(Dispatchers.Main) {
                     RootService.unbind(currentConnection)
