@@ -68,13 +68,18 @@ mod android {
     }
 
     fn parse_kmi(version: &str) -> Result<String> {
-        let re = Regex::new(r"(.* )?(\d+\.\d+)(\S+)?(android\d+)(.*)")?;
+        let re = Regex::new(r"(.* )?(\d+\.\d+)(\S+)?(android\d+)(?:-(\d+))?(.*)")?;
         let cap = re
             .captures(version)
             .ok_or_else(|| anyhow::anyhow!("Failed to get KMI from boot/modules"))?;
         let android_version = cap.get(4).map_or("", |m| m.as_str());
         let kernel_version = cap.get(2).map_or("", |m| m.as_str());
-        Ok(format!("{android_version}-{kernel_version}"))
+        let generation = cap.get(5).and_then(|m| m.as_str().parse().ok());
+        Ok(super::format_kmi(
+            android_version,
+            kernel_version,
+            generation,
+        ))
     }
 
     fn parse_kmi_from_uname() -> Result<String> {
@@ -329,8 +334,33 @@ fn map_file(file: &Path) -> Result<Mmap> {
     Ok(mmap)
 }
 
+/// KMIs whose ABI broke within one Android release, so modules are built per
+/// KMI generation (named `<kmi>-kg<generation>`). Generations are ascending.
+const KMI_GENERATIONS: &[(&str, &[u32])] = &[("android17-6.18", &[5, 6])];
+
+/// Formats a KMI name such as `android15-6.6`, appending `-kg<N>` for KMIs
+/// listed in [`KMI_GENERATIONS`]. The newest generation not exceeding the
+/// running one is chosen; an unknown generation selects the newest.
+pub fn format_kmi(android_version: &str, kernel_version: &str, generation: Option<u32>) -> String {
+    let kmi = format!("{android_version}-{kernel_version}");
+    let Some((_, generations)) = KMI_GENERATIONS.iter().find(|(name, _)| *name == kmi) else {
+        return kmi;
+    };
+    let chosen = generation
+        .and_then(|current| generations.iter().rev().find(|g| **g <= current))
+        .or_else(|| match generation {
+            Some(_) => generations.first(),
+            None => generations.last(),
+        });
+    match chosen {
+        Some(g) => format!("{kmi}-kg{g}"),
+        None => kmi,
+    }
+}
+
 pub fn parse_kmi(buffer: &[u8]) -> Result<String> {
-    let re = Regex::new(r"(\d+\.\d+)(?:\S+)?(android\d+)").context("Failed to compile regex")?;
+    let re = Regex::new(r"(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?")
+        .context("Failed to compile regex")?;
     buffer
         .windows(4)
         .enumerate()
@@ -350,10 +380,11 @@ pub fn parse_kmi(buffer: &[u8]) -> Result<String> {
                 && let Some(caps) = re.captures(s)
                 && let (Some(kernel_version), Some(android_version)) = (caps.get(1), caps.get(2))
             {
-                Some(format!(
-                    "{}-{}",
+                let generation = caps.get(3).and_then(|m| m.as_str().parse().ok());
+                Some(format_kmi(
                     android_version.as_str(),
-                    kernel_version.as_str()
+                    kernel_version.as_str(),
+                    generation,
                 ))
             } else {
                 None
@@ -1228,5 +1259,48 @@ mod block_modules_tests {
         };
         assert!(ok.validate().is_ok());
         assert!(KsuConfigArgs::default().validate().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_kmi, parse_kmi};
+
+    #[test]
+    fn kmi_without_generation_split_is_unchanged() {
+        assert_eq!(format_kmi("android15", "6.6", Some(1)), "android15-6.6");
+        assert_eq!(format_kmi("android16", "6.12", None), "android16-6.12");
+    }
+
+    #[test]
+    fn kmi_generation_split_picks_matching_build() {
+        assert_eq!(
+            format_kmi("android17", "6.18", Some(5)),
+            "android17-6.18-kg5"
+        );
+        assert_eq!(
+            format_kmi("android17", "6.18", Some(6)),
+            "android17-6.18-kg6"
+        );
+        assert_eq!(
+            format_kmi("android17", "6.18", Some(7)),
+            "android17-6.18-kg6"
+        );
+        assert_eq!(
+            format_kmi("android17", "6.18", Some(0)),
+            "android17-6.18-kg5"
+        );
+        assert_eq!(format_kmi("android17", "6.18", None), "android17-6.18-kg6");
+    }
+
+    #[test]
+    fn kmi_generation_parsed_from_kernel_banner() {
+        let banner =
+            b"\0Linux version 6.18.32-android17-5-g0123456789ab-4k (build-user@build-host)\0";
+        assert_eq!(parse_kmi(banner).unwrap(), "android17-6.18-kg5");
+        let banner = b"\0Linux version 6.18.65-android17-6-gabcdef012345 (build-user@build-host)\0";
+        assert_eq!(parse_kmi(banner).unwrap(), "android17-6.18-kg6");
+        let banner = b"\0Linux version 6.6.50-android15-8-gabcdef012345 (build-user@build-host)\0";
+        assert_eq!(parse_kmi(banner).unwrap(), "android15-6.6");
     }
 }

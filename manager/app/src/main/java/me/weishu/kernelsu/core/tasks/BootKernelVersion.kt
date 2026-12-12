@@ -37,7 +37,24 @@ object BootKernelVersion {
         4L to 1584L,
     )
 
-    private val kmiRegex = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)""")
+    private val kmiRegex = Regex("""(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?""")
+
+    /**
+     * Mirrors ksud's KMI_GENERATIONS: KMIs whose ABI broke within one Android
+     * release ship one module per KMI generation, named `<kmi>-kg<generation>`.
+     */
+    private val kmiGenerations = mapOf("android17-6.18" to listOf(5, 6))
+
+    /** Mirrors ksud's format_kmi. */
+    private fun formatKmi(androidVersion: String, kernelVersion: String, generation: Int?): String {
+        val kmi = "$androidVersion-$kernelVersion"
+        val generations = kmiGenerations[kmi] ?: return kmi
+        val chosen = when (generation) {
+            null -> generations.last()
+            else -> generations.lastOrNull { it <= generation } ?: generations.first()
+        }
+        return "$kmi-kg$chosen"
+    }
 
     private val gzipMagic = byteArrayOf(0x1F, 0x8B.toByte())
     private val xzMagic = byteArrayOf(0xFD.toByte(), 0x37, 0x7A, 0x58, 0x5A, 0x00)
@@ -181,7 +198,11 @@ object BootKernelVersion {
             val nul = (i until end).firstOrNull { buffer[it] == 0.toByte() } ?: end
             val text = String(buffer, i, nul - i, StandardCharsets.UTF_8)
             kmiRegex.find(text)?.let { match ->
-                return "${match.groupValues[2]}-${match.groupValues[1]}"
+                return formatKmi(
+                    match.groupValues[2],
+                    match.groupValues[1],
+                    match.groupValues[3].toIntOrNull(),
+                )
             }
         }
         return null
