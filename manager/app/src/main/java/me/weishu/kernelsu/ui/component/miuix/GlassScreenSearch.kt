@@ -245,8 +245,10 @@ internal fun GlassScreenSearch(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(MiuixIcons.Symbol.Search.toImageVector(), null, Modifier.size(28.dp), tint = colors.onSurfaceContainerHigh)
-                                Box(Modifier.weight(1f)) {
-                                    if (input.text.isEmpty()) Text(label, color = colors.onSurfaceContainerHigh, style = MiuixTheme.textStyles.body1)
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                    if (input.text.isEmpty()) {
+                                        Text(label, color = colors.onSurfaceContainerHigh, style = MiuixTheme.textStyles.body1, maxLines = 1, softWrap = false)
+                                    }
                                     field()
                                 }
                                 if (input.text.isNotEmpty() && expanded) {
