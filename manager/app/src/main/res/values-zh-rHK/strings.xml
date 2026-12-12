@@ -311,11 +311,11 @@
     <string name="settings_shell_su_adb_only">限制 Shell 僅可透過 ADB 取得 Root 權限</string>
     <string name="settings_shell_su_adb_only_summary">當 Shell 取得 Root 權限時額外檢查，防止 App 將 Shell 權限提升至 Root</string>
     <string name="menu_sort">排序</string>
-    <string name="sort_by_name">應用名</string>
-    <string name="sort_by_package_name">套件名</string>
+    <string name="sort_by_name">App 名稱</string>
+    <string name="sort_by_package_name">套件名稱</string>
     <string name="sort_by_install_time">安裝時間</string>
     <string name="sort_by_update_time">更新時間</string>
-    <string name="sort_reverse">倒序</string>
+    <string name="sort_reverse">反向排序</string>
     <string name="profile_flags_desc_no_new_privs">防止在此 Root Profile 下透過 KernelSU 進一步提升權限</string>
     <string name="module_shortcut_copy_scheme">複製 URL scheme</string>
     <string name="module_shortcut_scheme_copied">已複製 URL scheme</string>
