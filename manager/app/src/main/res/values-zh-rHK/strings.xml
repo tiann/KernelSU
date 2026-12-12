@@ -64,7 +64,7 @@
     <string name="module_repo_readme_failed">無法載入自述文件</string>
     <string name="module_repo_tags">標籤</string>
     <string name="module_repo_stars">GitHub 星標數</string>
-    <string name="module_repo_attestation">建構證明</string>
+    <string name="module_repo_attestation">建構證明（Attestation）</string>
     <string name="module_repo_release_page">發佈頁面</string>
     <string name="module_update_unverifiable">%s 的更新無法透過模組庫驗證，已取消下載</string>
     <string name="confirm">確認</string>
@@ -161,7 +161,6 @@
     <string name="settings_pager_gesture_mode">頁面切換手勢</string>
     <string name="settings_pager_gesture_native">預設</string>
     <string name="settings_pager_gesture_cross_axis">跨軸攔截</string>
-    <string name="settings_pager_gesture_ios_like">iOS 風格</string>
     <string name="settings_module_check_update">檢查模組更新</string>
     <string name="grant_root_failed">授予 Root 權限失敗！</string>
     <string name="home_pr_build_warning">此為 PR 除錯版本，切勿於正式環境使用！</string>
@@ -205,7 +204,7 @@
     <string name="save_log">儲存日誌</string>
     <string name="log_saved">日誌已儲存</string>
     <string name="settings_sucompat">傳統 SU 指令支援</string>
-    <string name="settings_sucompat_summary">允許新的處理程序透過 /system/bin/su 獲取 Root 權限</string>
+    <string name="settings_sucompat_summary">允許新的處理程序透過 /system/bin/su 取得 Root 權限</string>
     <string name="settings_kernel_umount">核心層級 Umount</string>
     <string name="settings_kernel_umount_summary">從核心層級（kernel-level）對選定的 App 移除模組修改</string>
     <string name="settings_selinux_hide">隱藏 SELinux 修改</string>
@@ -216,6 +215,7 @@
     <string name="settings_sulog_summary">將 Root 相關活動記錄至 KernelSU sulog 檔案</string>
     <string name="feature_status_unsupported_summary">核心不支援此功能</string>
     <string name="feature_status_managed_summary">功能正由模組管理</string>
+    <string name="feature_status_forced_summary">此功能由 boot config 強制設定</string>
     <string name="settings_mode_enable_by_default">啟用（預設）</string>
     <string name="settings_mode_disable_until_reboot">停用至重新啟動</string>
     <string name="settings_mode_disable_always">保持停用</string>
@@ -233,6 +233,10 @@
     <string name="settings_theme_mode_system">跟隨系統</string>
     <string name="settings_theme_mode_light">淺色模式</string>
     <string name="settings_theme_mode_dark">深色模式</string>
+    <string name="settings_theme_pure_black">純黑背景</string>
+    <string name="settings_theme_pure_black_summary">深色模式下使用純黑背景</string>
+    <string name="settings_theme_group_interface">介面</string>
+    <string name="settings_theme_group_navigation">導覽</string>
     <string name="settings_monet">啟用 Monet 配色</string>
     <string name="settings_key_color">主題色</string>
     <string name="settings_key_color_default">預設</string>
@@ -283,9 +287,6 @@
     <string name="settings_enable_blur">模糊</string>
     <string name="settings_enable_blur_summary">啟用頂部及底部欄的模糊效果</string>
     <string name="settings_floating_bottom_bar">懸浮底部欄</string>
-    <string name="settings_floating_bottom_bar_summary">使用 Apple 風格懸浮底部欄</string>
-    <string name="settings_enable_glass">液態玻璃</string>
-    <string name="settings_enable_glass_summary">為懸浮底部欄啟用液態玻璃效果</string>
     <string name="show_only_primary_user_apps">僅顯示主要使用者 App</string>
     <string name="settings_auto_jailbreak">自動越獄</string>
     <string name="settings_auto_jailbreak_summary">開機時若偵測到寬容模式 SELinux，將自動使用 Magica 提升權限（需授予本程式背景啟動權限）</string>
@@ -306,18 +307,20 @@
     <string name="download">下載</string>
     <string name="download_cancel">取消</string>
     <string name="download_install">安裝</string>
-    <string name="settings_adb_root_summary">以 Root 權限執行 adbd daemon</string>
-    <string name="settings_shell_su_adb_only">限制 Shell 僅可透過 ADB 取得 Root</string>
-    <string name="settings_shell_su_adb_only_summary">授權 Shell 後的額外檢查：僅由 adbd 或 KernelSU Root 程序（如 ADB 模組）啟動的 shell 程序可取得 Root，防止 App 提權至 shell 後進一步取得 Root</string>
+    <string name="settings_adb_root_summary">以 Root 權限執行 adbd 服務</string>
+    <string name="settings_shell_su_adb_only">限制 Shell 僅可透過 ADB 取得 Root 權限</string>
+    <string name="settings_shell_su_adb_only_summary">當 Shell 取得 Root 權限時額外檢查，防止 App 將 Shell 權限提升至 Root</string>
     <string name="menu_sort">排序</string>
     <string name="sort_by_name">應用名</string>
     <string name="sort_by_package_name">套件名</string>
     <string name="sort_by_install_time">安裝時間</string>
     <string name="sort_by_update_time">更新時間</string>
     <string name="sort_reverse">倒序</string>
-    <string name="profile_flags_desc_no_new_privs">防止在此 Root Profile 的上下文中透過 KernelSU 進一步提升權限</string>
+    <string name="profile_flags_desc_no_new_privs">防止在此 Root Profile 下透過 KernelSU 進一步提升權限</string>
     <string name="module_shortcut_copy_scheme">複製 URL scheme</string>
     <string name="module_shortcut_scheme_copied">已複製 URL scheme</string>
-    <string name="settings_navigation_badge">底部欄標記</string>
-    <string name="settings_navigation_badge_summary">在底部欄顯示已授權 App 及已啟用模組數量</string>
+    <string name="nav_rail_expand">展開導覽列</string>
+    <string name="nav_rail_collapse">收起導覽列</string>
+    <string name="settings_navigation_badge">導覽列標記</string>
+    <string name="settings_navigation_badge_summary">在導覽列顯示已授權 App 及已啟用模組數量</string>
 </resources>
