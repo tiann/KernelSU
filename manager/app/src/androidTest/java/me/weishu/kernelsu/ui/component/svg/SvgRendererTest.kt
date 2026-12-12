@@ -253,6 +253,24 @@ class SvgRendererTest {
     }
 
     @Test
+    fun readmeBadgeRendersAnEmbeddedSvgLogoWithRestrictedContents() {
+        fun logo(body: String): String {
+            val icon = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">$body</svg>"""
+            val encoded = Base64.encodeToString(icon.encodeToByteArray(), Base64.NO_WRAP)
+            return """<image x="5" y="3" width="14" height="14" href="data:image/svg+xml;base64,$encoded"/>"""
+        }
+
+        val image = logo("""<path fill="white" d="M4 4H20V20H4Z"/>""")
+        render("""<rect width="64" height="20" fill="#555"/>$image""", SvgInput.Readme) { bitmap ->
+            assertEquals(Color.WHITE, bitmap.at(12, 10))
+            assertEquals(0xff555555.toInt(), bitmap.at(6, 10))
+        }
+        assertNull(decode(logo(image), SvgInput.Readme))
+        assertNull(decode(logo("""<use href="https://example.org/icon.svg#shape"/>"""), SvgInput.Readme))
+        assertNull(decode("""<image href="https://example.org/icon.svg" width="14" height="14"/>""", SvgInput.Readme))
+    }
+
+    @Test
     fun readmeRejectsReferenceCyclesAndGeneralOnlyElements() {
         assertNull(decode("""<g id="cycle"><use href="#cycle"/></g>""", SvgInput.Readme))
         assertNull(decode("""<g id="cycle"><g id="cycle"/><use href="#cycle"/></g>""", SvgInput.Readme))

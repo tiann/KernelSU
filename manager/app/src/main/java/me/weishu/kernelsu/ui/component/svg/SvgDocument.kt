@@ -44,12 +44,12 @@ internal data class SvgViewport(val width: Float, val height: Float) {
     val diagonal: Float get() = kotlin.math.hypot(width, height) * 0.70710677f
 }
 
-internal enum class SvgInput { Static, Readme }
+internal enum class SvgInput { Static, Readme, ReadmeIcon }
 
-internal class SvgDocument(val root: SvgNode, val ids: Map<String, SvgNode>)
+internal class SvgDocument(val root: SvgNode, val ids: Map<String, SvgNode>, val input: SvgInput)
 
 internal fun parseSvg(bytes: ByteArray, input: SvgInput): SvgDocument {
-    val readme = input == SvgInput.Readme
+    val readme = input != SvgInput.Static
     val allowed = if (readme) readmeElements else staticElements
     val parser = Xml.newPullParser()
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
@@ -75,7 +75,9 @@ internal fun parseSvg(bytes: ByteArray, input: SvgInput): SvgDocument {
     fun element(): SvgNode {
         require(++count <= 2_048 && parser.depth <= 24 && parser.attributeCount <= 64)
         val name = parser.name
-        require(name in allowed && svgNamespace())
+        // Badge logos can embed one small SVG. A logo cannot embed another image.
+        val badgeImage = input == SvgInput.Readme && name == "image"
+        require((name in allowed || badgeImage) && svgNamespace())
         val attributes = LinkedHashMap<String, String>(parser.attributeCount)
         val refs = ArrayList<Pair<String, String>>()
         for (index in 0 until parser.attributeCount) {
@@ -89,7 +91,9 @@ internal fun parseSvg(bytes: ByteArray, input: SvgInput): SvgDocument {
             when {
                 attr == "href" -> {
                     require(namespace.isEmpty() || namespace == XLINK_NAMESPACE)
-                    if (readme) {
+                    if (badgeImage) {
+                        require(value.startsWith("data:image/svg+xml;base64,"))
+                    } else if (readme) {
                         require(name in readmeHrefElements)
                         refs.add(attr to requireNotNull(localHref.matchEntire(value)).groupValues[1])
                     }
@@ -156,7 +160,7 @@ internal fun parseSvg(bytes: ByteArray, input: SvgInput): SvgDocument {
             XmlPullParser.PROCESSING_INSTRUCTION -> require(!readme)
         }
     }
-    return SvgDocument(requireNotNull(root), ids).also { if (readme) validateReadmeReferences(it, references) }
+    return SvgDocument(requireNotNull(root), ids, input).also { if (readme) validateReadmeReferences(it, references) }
 }
 
 private val textContainers = setOf("text", "tspan", "textPath", "tref", "a", "style", "title", "desc")

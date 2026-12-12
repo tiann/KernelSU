@@ -884,7 +884,8 @@ private class SvgRenderer(
         if (mime == "image/svg+xml") {
             if (imageDepth >= 8) return
             val payload = imageBytes(href, prefix) ?: return
-            val document = parseSvg(payload, SvgInput.Static)
+            val nestedInput = if (document.input == SvgInput.Static) SvgInput.Static else SvgInput.ReadmeIcon
+            val document = parseSvg(payload, nestedInput)
             val nativeBox = svgViewBox(document.root["viewBox"])
             val width = svgLength(document.root["width"], rect.width(), nativeBox?.width() ?: rect.width())
             val height = svgLength(document.root["height"], rect.height(), nativeBox?.height() ?: rect.height())
