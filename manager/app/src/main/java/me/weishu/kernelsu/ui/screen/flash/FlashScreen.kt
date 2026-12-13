@@ -20,10 +20,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
-import me.weishu.kernelsu.data.repository.isSoftRebootPreferred
 import me.weishu.kernelsu.ui.LocalUiMode
 import me.weishu.kernelsu.ui.UiMode
 import me.weishu.kernelsu.ui.navigation3.LocalNavigator
+import me.weishu.kernelsu.ui.util.RebootSuggestion
 import me.weishu.kernelsu.ui.util.reboot
 
 @Composable
@@ -37,12 +37,11 @@ fun FlashScreen(
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     val logContent = remember { StringBuilder() }
-    var showRebootAction by rememberSaveable { mutableStateOf(false) }
+    var rebootSuggestion by rememberSaveable { mutableStateOf(RebootSuggestion.NONE) }
     var flashingStatus by rememberSaveable { mutableStateOf(FlashingStatus.FLASHING) }
     var actionInProgress by rememberSaveable { mutableStateOf(false) }
     val needJailbreakWarning = flashIt is FlashIt.FlashBoot && Natives.isLateLoadMode
-    // Soft reboot keeps the jailbreak and still applies modules
-    val softReboot = flashIt is FlashIt.FlashModules && isSoftRebootPreferred()
+    val softReboot = rebootSuggestion == RebootSuggestion.SOFT
     var flashingEnabled by rememberSaveable { mutableStateOf(!needJailbreakWarning) }
     var warningDismissed by remember { mutableStateOf(false) }
     val uiMode = LocalUiMode.current
@@ -73,7 +72,7 @@ fun FlashScreen(
         text = text,
         logContent = logContent,
         onTextUpdate = { text = it },
-        onShowRebootChange = { showRebootAction = it },
+        onRebootSuggestionChange = { rebootSuggestion = it },
         onFlashingStatusChange = { status ->
             flashingStatus = status
             if (flashIt is FlashIt.FlashModules) onModuleFlashFinished()
@@ -83,7 +82,7 @@ fun FlashScreen(
 
     val state = FlashUiState(
         text = text,
-        showRebootAction = showRebootAction,
+        showRebootAction = rebootSuggestion != RebootSuggestion.NONE,
         flashingStatus = flashingStatus,
         showJailbreakWarning = isWarningPending(),
         rebootLabelRes = if (softReboot) R.string.reboot_soft else R.string.reboot,
