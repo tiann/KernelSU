@@ -41,7 +41,9 @@ fun FlashScreen(
     var flashingStatus by rememberSaveable { mutableStateOf(FlashingStatus.FLASHING) }
     var actionInProgress by rememberSaveable { mutableStateOf(false) }
     val needJailbreakWarning = flashIt is FlashIt.FlashBoot && Natives.isLateLoadMode
-    val softReboot = rebootSuggestion == RebootSuggestion.SOFT
+    val requiresRebootChoice = flashIt is FlashIt.FlashModules &&
+        rebootSuggestion == RebootSuggestion.HARD && Natives.isLateLoadMode
+    var showRebootOptions by rememberSaveable { mutableStateOf(false) }
     var flashingEnabled by rememberSaveable { mutableStateOf(!needJailbreakWarning) }
     var warningDismissed by remember { mutableStateOf(false) }
     val uiMode = LocalUiMode.current
@@ -50,7 +52,7 @@ fun FlashScreen(
 
     fun isWarningPending() = needJailbreakWarning && !flashingEnabled && !warningDismissed
 
-    SideEffect { onBackEnabledChange(backEnabled) }
+    SideEffect { onBackEnabledChange(backEnabled && !showRebootOptions) }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = !backEnabled,
@@ -64,6 +66,19 @@ fun FlashScreen(
             } else {
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    fun startReboot(suggestion: RebootSuggestion) {
+        val reason = when (suggestion) {
+            RebootSuggestion.NONE -> return
+            RebootSuggestion.SOFT -> "soft_reboot"
+            RebootSuggestion.HARD -> ""
+        }
+        if (actionInProgress) return
+        actionInProgress = true
+        scope.launch {
+            withContext(Dispatchers.IO) { reboot(reason) }
         }
     }
 
@@ -85,18 +100,21 @@ fun FlashScreen(
         showRebootAction = rebootSuggestion != RebootSuggestion.NONE,
         flashingStatus = flashingStatus,
         showJailbreakWarning = isWarningPending(),
-        rebootLabelRes = if (softReboot) R.string.reboot_soft else R.string.reboot,
+        rebootLabelRes = when {
+            requiresRebootChoice -> R.string.reboot_options
+            rebootSuggestion == RebootSuggestion.SOFT -> R.string.reboot_soft
+            else -> R.string.reboot
+        },
         actionInProgress = actionInProgress,
     )
     val actions = FlashScreenActions(
         onBack = dropUnlessResumed { if (backEnabled) navigator.pop() },
         onSaveLog = saveLog(logContent, scope) { showMessage(it) },
         onReboot = {
-            actionInProgress = true
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    reboot(if (softReboot) "soft_reboot" else "")
-                }
+            if (requiresRebootChoice) {
+                showRebootOptions = true
+            } else {
+                startReboot(rebootSuggestion)
             }
         },
         onClose = dropUnlessResumed { navigator.pop() },
@@ -109,8 +127,18 @@ fun FlashScreen(
         },
     )
 
-    when (LocalUiMode.current) {
+    when (uiMode) {
         UiMode.Miuix -> FlashScreenMiuix(state, actions)
         UiMode.Material -> FlashScreenMaterial(state, actions, snackbarHost)
     }
+
+    JailbreakRebootDialog(
+        show = showRebootOptions,
+        onChoose = { suggestion ->
+            if (showRebootOptions) {
+                showRebootOptions = false
+                startReboot(suggestion)
+            }
+        },
+    )
 }

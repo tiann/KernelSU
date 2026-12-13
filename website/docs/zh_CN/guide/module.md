@@ -137,6 +137,8 @@ reboot=<none|soft|hard> (optional)
 - `reboot` 控制管理器在安装成功后给出的建议。`none` 隐藏重启建议，
   `soft` 建议软重启，`hard` 建议完整重启。未设置或值无法识别时，
   需要重启的模块会沿用全局重启设置。批量安装时，完整重启建议优先于软重启建议。
+  在免解锁模式下，完整重启建议会提供重启选项并提醒完整重启会丢失 Root 权限，
+  可选择软重启、完整重启或暂不重启。
 
 ::: tip 动态描述
 `description` 字段可以在运行时使用模块配置系统动态覆盖。详情请参阅[覆盖模块描述](module-config.md#overriding-module-description)。

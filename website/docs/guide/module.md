@@ -138,6 +138,8 @@ reboot=<none|soft|hard> (optional)
   Use `none` to hide it, `soft` to suggest a soft reboot, or `hard` to suggest a full reboot.
   If the value is missing or unrecognized, the Manager uses the global reboot preference
   when the module needs a reboot. In a batch, a full reboot takes precedence over a soft reboot.
+  In late-load mode, a full reboot suggestion opens reboot options with a warning about losing
+  root access. You can choose a soft restart, a full reboot, or reboot later.
 
 ::: tip DYNAMIC DESCRIPTION
 The `description` field can be dynamically overridden at runtime using the module configuration system. See [Overriding Module Description](module-config.md#overriding-module-description) for details.
