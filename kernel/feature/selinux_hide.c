@@ -44,6 +44,7 @@ static bool ksu_selinux_hide_keep_backup __read_mostly = false;
 static bool ksu_selinux_hide_file_ops_ready __read_mostly = false;
 static bool ksu_selinux_hide_status_hook_ready __read_mostly = false;
 static bool ksu_selinux_hide_status_hook_installed __read_mostly = false;
+static bool ksu_selinux_hide_hooks_ready __read_mostly = false;
 
 enum sel_inos {
     SEL_ROOT_INO = 2,
@@ -535,22 +536,17 @@ static int my_sel_open_handle_status(struct inode *inode, struct file *filp)
 
 static void hook_selinux_status_open();
 static void ksu_selinux_hide_unhook();
-static int ksu_selinux_hide_enable()
+static int ksu_selinux_hide_prepare_hooks()
 {
     int ret;
-    pr_info("selinux_hide: init selinux hide\n");
     if (!READ_ONCE(ksu_selinux_hide_file_ops_ready) || !READ_ONCE(ksu_selinux_hide_status_hook_ready)) {
         pr_err("selinux_hide: required SELinux file hooks were not installed during init\n");
         return -EOPNOTSUPP;
     }
-    if (!backup_sepolicy) {
-        pr_err("no backup sepolicy available, please save feature and reboot to retry!\n");
-        return -EAGAIN;
-    }
     ret = selinux_hide_init_setxattr();
     if (ret) {
         pr_err("selinux_hide: init: setxattr helpers err: %d\n", ret);
-        return ret;
+        goto fail;
     }
     security_dump_masked_av_fn = find_kernel_symbol_exact("security_dump_masked_av");
     if (!security_dump_masked_av_fn) {
@@ -577,20 +573,36 @@ static int ksu_selinux_hide_enable()
     ret = ksu_lsm_hook(&selinux_setprocattr_hook);
     if (ret) {
         pr_err("selinux_hide: init: selinux_setprocattr_hook err: %d\n", ret);
-        goto unhook;
+        goto fail;
     }
 
     ret = ksu_lsm_hook(&selinux_inode_setxattr_hook);
     if (ret) {
         pr_err("selinux_hide: init: selinux_inode_setxattr_hook err: %d\n", ret);
-        goto unhook;
+        goto fail;
     }
 
+    WRITE_ONCE(ksu_selinux_hide_hooks_ready, true);
+    ksu_selinux_hide_keep_backup = true;
     return 0;
 
-unhook:
+fail:
     ksu_selinux_hide_unhook();
     return ret;
+}
+
+static int ksu_selinux_hide_enable()
+{
+    pr_info("selinux_hide: init selinux hide\n");
+    if (!READ_ONCE(ksu_selinux_hide_hooks_ready)) {
+        pr_err("selinux_hide: required hooks were not installed during init\n");
+        return -EOPNOTSUPP;
+    }
+    if (!backup_sepolicy) {
+        pr_err("no backup sepolicy available, please save feature and reboot to retry!\n");
+        return -EAGAIN;
+    }
+    return 0;
 }
 
 static void ksu_selinux_hide_unhook()
@@ -602,7 +614,6 @@ static void ksu_selinux_hide_unhook()
 static void ksu_selinux_hide_disable()
 {
     pr_info("selinux_hide: exit selinux hide\n");
-    ksu_selinux_hide_unhook();
 }
 
 static int selinux_hide_feature_get(u64 *value)
@@ -734,7 +745,7 @@ static int hook_selinux_write_ops()
 
 void __init ksu_selinux_hide_init()
 {
-    int ret;
+    int ret, status_ret;
 
     ret = hook_selinux_write_ops();
     if (ret) {
@@ -742,6 +753,10 @@ void __init ksu_selinux_hide_init()
     }
     hook_selinux_status_open();
     WRITE_ONCE(ksu_selinux_hide_status_hook_ready, READ_ONCE(ksu_selinux_hide_status_hook_installed));
+    status_ret = ksu_selinux_hide_prepare_hooks();
+    if (status_ret) {
+        pr_err("selinux_hide: runtime hooks unavailable: %d\n", status_ret);
+    }
 
     if (ksu_register_feature_handler(&selinux_hide_handler)) {
         pr_err("Failed to register selinux_hide feature handler\n");
