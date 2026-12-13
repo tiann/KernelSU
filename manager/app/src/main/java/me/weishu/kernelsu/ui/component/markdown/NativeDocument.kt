@@ -157,11 +157,14 @@ internal fun documentBlocks(nodes: List<Node>): List<List<Node>> = buildList {
     fun addBlock(block: List<Node>) {
         val element = block.singleOrNull() as? Element
         val paragraphs = floated
-        if (paragraphs != null && element?.normalName() == "p") {
+        val image = floatImage(block)
+        if (image != null) {
+            floated = block.toMutableList().also { add(it) }
+        } else if (paragraphs != null && element?.normalName() == "p") {
             paragraphs.add(element)
         } else {
-            floated = floatImage(block)?.let { mutableListOf<Node>(it).also { group -> add(group) } }
-            if (floated == null) add(block)
+            floated = null
+            add(block)
         }
     }
     var inlines = mutableListOf<Node>()
@@ -185,10 +188,43 @@ internal fun documentBlocks(nodes: List<Node>): List<List<Node>> = buildList {
     flushInlines()
 }
 
-internal fun floatImage(nodes: List<Node>): Element? = (nodes.firstOrNull() as? Element)?.takeIf {
-    it.normalName() == "img" && (it.attr("align") == "left" || it.attr("align") == "right") &&
-        (1 until nodes.size).all { index -> (nodes[index] as? Element)?.normalName() == "p" }
+internal class DocumentFloatImage(
+    val source: Element,
+    val image: Element,
+    val fallback: Element,
+    val onLeft: Boolean,
+    val href: String?,
+    val openingText: List<Node>,
+    val nextParagraph: Int,
+)
+
+internal fun floatImage(nodes: List<Node>): DocumentFloatImage? {
+    val first = nodes.firstOrNull() as? Element ?: return null
+    val openingParagraph = first.normalName() == "p"
+    val children = if (openingParagraph) first.childNodes() else nodes
+    val start = if (openingParagraph) children.indexOfFirst(Node::isDocumentContent) else 0
+    val source = children.getOrNull(start) as? Element ?: return null
+    val image = if (source.normalName() == "a") {
+        source.childNodes().filter(Node::isDocumentContent).singleOrNull() as? Element ?: return null
+    } else source
+    val fallback = when (image.normalName()) {
+        "img" -> image
+        "picture" -> image.selectFirst("img") ?: return null
+        else -> return null
+    }
+    val align = fallback.attr("align").trim()
+    val onLeft = align.equals("left", ignoreCase = true)
+    if (!onLeft && !align.equals("right", ignoreCase = true)) return null
+    val href = source.attr("href").takeIf(String::isNotBlank)
+    var nextParagraph = 1
+    if (!openingParagraph) {
+        while (nextParagraph < nodes.size && (nodes[nextParagraph] as? Element)?.normalName() != "p") nextParagraph++
+    }
+    val openingText = children.subList(start + 1, if (openingParagraph) children.size else nextParagraph)
+    return DocumentFloatImage(source, image, fallback, onLeft, href, openingText, nextParagraph)
 }
+
+internal fun Node.isDocumentContent(): Boolean = this is Element || this is TextNode && wholeText.any { !it.isDocumentSpace() }
 
 internal fun Element.isDocumentBlock(): Boolean = normalName() in blockTags
 

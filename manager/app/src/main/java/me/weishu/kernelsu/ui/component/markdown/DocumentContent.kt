@@ -41,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,8 +61,10 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -347,19 +351,9 @@ private fun DocumentBlock(
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
-    val floated = floatImage(nodes)
-    if (floated != null && nodes.size > 1) {
-        BoxWithConstraints(modifier.fillMaxWidth()) {
-            val image = rememberDocumentImage(floated, renderer.baseUrl, renderer.imageSelections, maxWidth * 0.55f, LocalDocumentWidth.current)
-            val imageFirst = (floated.attr("align") == "left") == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (imageFirst) image.Content(modifier = documentAnchor(floated, renderer))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (index in 1 until nodes.size) DocumentBlock(listOf(nodes[index]), renderer, style)
-                }
-                if (!imageFirst) image.Content(modifier = documentAnchor(floated, renderer))
-            }
-        }
+    val floated = remember(nodes) { floatImage(nodes) }
+    if (floated != null) {
+        DocumentFloatBlock(nodes, floated, renderer, style, modifier)
         return
     }
     val element = nodes.singleOrNull() as? Element
@@ -422,6 +416,61 @@ private fun DocumentBlock(
             else DocumentQuote(element, renderer, formatted, accent, blockModifier)
         }
         else -> DocumentChildren(element, renderer, formatted, blockModifier)
+    }
+}
+
+@Composable
+private fun DocumentFloatBlock(
+    nodes: List<Node>,
+    floated: DocumentFloatImage,
+    renderer: DocumentRenderer,
+    style: TextStyle,
+    modifier: Modifier,
+) {
+    val documentWidth = LocalDocumentWidth.current
+    val first = nodes.first() as Element
+    val hasOpeningText = remember(floated) { floated.openingText.any(Node::isDocumentContent) }
+    val imageAnchors = remember(first, floated, hasOpeningText) {
+        buildSet {
+            add(floated.source)
+            add(floated.image)
+            add(floated.fallback)
+            if (!hasOpeningText) add(first)
+        }.filterTo(mutableSetOf()) { it.hasAttr("id") || it.hasAttr("name") }
+    }
+    SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
+        val width = constraints.maxWidth
+        val image = subcompose(-1) {
+            val image = rememberDocumentImage(floated.image, renderer.baseUrl, renderer.imageSelections, width.toDp(), documentWidth, style.color)
+            val click = floated.href?.let { href -> { renderer.follow(href) } }
+            image.Content(onClick = click, modifier = documentAnchor(renderer.requestFor(imageAnchors)))
+        }.single().measure(Constraints(maxWidth = width))
+        val spacing = 12.dp.roundToPx()
+        val textWidth = (width - image.width - spacing).coerceAtLeast(0)
+        val paragraphConstraints = Constraints.fixedWidth(width)
+        val paragraphs = ArrayList<Pair<Placeable, Int>>(nodes.size)
+        var bottom = 0
+        fun measureParagraph(index: Int, content: List<Node>, paragraph: Element?) {
+            val y = if (paragraphs.isEmpty()) 0 else bottom + spacing
+            val exclusion = if (y < image.height) DocumentTextExclusion(textWidth, image.height - y, floated.onLeft) else null
+            val text = subcompose(index) {
+                val anchor = if (paragraph == null) Modifier else documentAnchor(paragraph, renderer)
+                Box(anchor) {
+                    DocumentText(content, renderer, paragraph?.documentStyle(style) ?: style, exclusion = exclusion)
+                }
+            }.single().measure(paragraphConstraints)
+            paragraphs.add(text to y)
+            bottom = y + text.height
+        }
+        if (hasOpeningText) measureParagraph(0, floated.openingText, first.takeIf { it.normalName() == "p" })
+        for (index in floated.nextParagraph until nodes.size) {
+            val paragraph = nodes[index] as Element
+            measureParagraph(index, paragraph.childNodes(), paragraph)
+        }
+        layout(width, constraints.constrainHeight(maxOf(image.height, bottom))) {
+            image.place(if (floated.onLeft) 0 else width - image.width, 0)
+            for ((paragraph, y) in paragraphs) paragraph.place(0, y)
+        }
     }
 }
 
