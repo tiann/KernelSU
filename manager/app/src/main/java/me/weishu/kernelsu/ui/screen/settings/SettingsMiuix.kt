@@ -278,7 +278,7 @@ fun SettingPagerMiuix(
                         }
                     }
 
-                    if (uiState.isLkmMode) {
+                    if (uiState.isLkmMode || uiState.isLateLoadMode) {
                         Card(
                             modifier = Modifier
                                 .padding(top = 12.dp)
@@ -287,12 +287,12 @@ fun SettingPagerMiuix(
                             val uninstall = stringResource(id = R.string.settings_uninstall)
                             ArrowPreference(
                                 title = uninstall,
-                                enabled = !uiState.isLateLoadMode,
                                 onClick = { showUninstallDialog.value = true },
                             )
                             UninstallDialog(
                                 show = showUninstallDialog.value,
-                                onDismissRequest = { showUninstallDialog.value = false }
+                                onDismissRequest = { showUninstallDialog.value = false },
+                                restoreOnly = uiState.isLateLoadMode
                             )
                         }
                     }
