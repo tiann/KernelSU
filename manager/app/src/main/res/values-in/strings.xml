@@ -2,6 +2,7 @@
 <resources>
     <string name="home">Beranda</string>
     <string name="home_not_installed">Tidak terpasang</string>
+    <string name="home_limited_mode">Mode terbatas: pengelolaan penuh dinonaktifkan karena Manager dan kernel tidak cocok.\nManager dikenali: %1$s\nRoot tersedia: %2$s\nUAPI kernel: %3$d\nUAPI Manager: %4$d\nPerbarui atau turunkan versi Manager agar cocok dengan kernel, atau perbarui kernelnya. Pengaturan dan diagnostik tetap tersedia.</string>
     <string name="home_click_to_install">Ketuk untuk memasang</string>
     <string name="home_working">Berfungsi</string>
     <string name="home_working_version">Versi: %s</string>
