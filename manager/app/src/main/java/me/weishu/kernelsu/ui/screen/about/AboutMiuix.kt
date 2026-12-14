@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -278,7 +279,7 @@ private fun AboutContent(
                         scaleX = 1 - (iconProgress * 0.05f)
                         scaleY = 1 - (iconProgress * 0.05f)
                     }
-                    .background(Color.White)
+                    .background(colorResource(id = R.color.ic_launcher_background))
                     .onGloballyPositioned { coordinates ->
                         if (iconY != 0f) return@onGloballyPositioned
                         val y = coordinates.positionInWindow().y
@@ -286,8 +287,11 @@ private fun AboutContent(
                         iconY = y + size.height
                     },
             ) {
+                // Render the adaptive icon layers at the launcher viewport
+                // proportion: the 108dp foreground is masked to the center
+                // 72dp, so it is scaled by 108/72 relative to the 88dp box.
                 Image(
-                    modifier = Modifier.requiredSize(140.dp),
+                    modifier = Modifier.requiredSize(132.dp),
                     painter = painterResource(id = R.drawable.ic_launcher_foreground),
                     contentDescription = null,
                 )
