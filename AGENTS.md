@@ -17,6 +17,7 @@ KernelSU is a kernel-based root solution for Android with a kernel module, Rust 
 ```bash
 /kernel/                      # Kernel module - C code for Linux kernel integration
 /userspace/ksud/              # Userspace daemon - Rust binary for userspace-kernel communication
+/userspace/lkm-injector/      # Standalone raw-kernel LKM capsule injector - Rust crate + CLI
 /userspace/meta-overlayfs/    # Meta-overlay filesystem implementation - Rust binary + scripts
 /manager/                     # Android manager app - Kotlin/Jetpack Compose UI
 /website/                     # Documentation website - VitePress
@@ -41,7 +42,7 @@ KernelSU is a kernel-based root solution for Android with a kernel module, Rust 
 - Kernel changes are C-only; keep interfaces aligned with supercall and allowlist expectations in userspace/Manager.
 - If you alter IOCTLs or profiles, update the corresponding wrappers in ksud (`ksucalls.rs`) and Manager JNI (`manager/app/src/main/cpp/ksu.cc`).
 
-### Userspace Rust (`userspace/ksud`, `userspace/meta-overlayfs`)
+### Userspace Rust (`userspace/ksud`, `userspace/lkm-injector`, `userspace/meta-overlayfs`)
 
 For Rust projects in `userspace/ksud` and `userspace/meta-overlayfs`, ALWAYS run these commands in sequence after making code changes:
 
@@ -49,6 +50,12 @@ For Rust projects in `userspace/ksud` and `userspace/meta-overlayfs`, ALWAYS run
 2. `cargo ndk -t arm64-v8a clippy` (lints and warnings)
 3. `cargo fmt` (format)
 4. Fix any errors or warnings before considering the task complete.
+
+For `userspace/lkm-injector`, run host checks with `clang` available:
+
+1. `cargo clippy -p lkm-injector --all-features --all-targets -- -D warnings`
+2. `cargo test -p lkm-injector --all-features`
+3. `cargo fmt --check`
 
 ### Android Manager App (`manager/`)
 
