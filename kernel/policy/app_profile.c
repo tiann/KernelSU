@@ -210,9 +210,11 @@ int escape_with_root_profile(void)
         set_thread_flag(TIF_KSU_DISABLE_ESCAPE_WITH_ROOT);
     }
 
+    rcu_read_lock();
     for_each_thread (p, t) {
-        ksu_set_task_tracepoint_flag(t);
+        ksu_mark_task(t, true);
     }
+    rcu_read_unlock();
 
     setup_mount_ns(profile->namespaces);
     ksu_put_root_profile(profile);

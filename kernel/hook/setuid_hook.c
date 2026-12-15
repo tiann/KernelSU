@@ -28,9 +28,9 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
     if (unlikely(is_uid_manager(new_uid))) {
         spin_lock_irq(&current->sighand->siglock);
         ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
-        ksu_set_task_tracepoint_flag(current);
         spin_unlock_irq(&current->sighand->siglock);
 
+        ksu_mark_task(current, true);
         ksu_install_fd();
         return 0;
     }
@@ -41,9 +41,9 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
             ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
             spin_unlock_irq(&current->sighand->siglock);
         }
-        ksu_set_task_tracepoint_flag(current);
+        ksu_mark_task(current, true);
     } else {
-        ksu_clear_task_tracepoint_flag_if_needed(current);
+        ksu_unmark_current();
     }
 
     // Handle kernel umount
