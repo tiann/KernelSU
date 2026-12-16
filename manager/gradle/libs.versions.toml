@@ -25,7 +25,7 @@ okhttp = "5.5.1"
 hiddenapibypass = "6.2"
 appiconloader = "1.5.0"
 protobuf = "0.10.1"
-protobuf-protoc = "4.36.2"
+protobuf-protoc = "4.37.0"
 commons-compress = "1.28.0"
 xz = "1.12"
 
