@@ -135,10 +135,7 @@ fn run_inner(package_name: &String, kmi: Option<String>, allow_shell: bool) -> R
     } else {
         // 2. Detect KMI
         let kmi = kmi.map_or_else(
-            || {
-            crate::boot_patch::get_current_kmi()
-                .context("Failed to detect current KMI version")
-            },
+            || crate::boot_patch::get_current_kmi().context("Failed to detect current KMI version"),
             Ok,
         )?;
         log_stage(&format!("Detected KMI: {kmi}"));
