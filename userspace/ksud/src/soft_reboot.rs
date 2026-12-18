@@ -136,6 +136,10 @@ fn reset_boot_completed() -> Result<()> {
     info!("reset boot complete prop to 0");
     rp.set("sys.boot_completed", "0")
         .context("Failed to set sys.boot_completed to 0")?;
+    // Avoid running into rescue party
+    info!("reset rashrecovery prop to 0");
+    rp.set("crashrecovery.rescue_boot_count", "0")
+        .context("Failed to set crashrecovery.rescue_boot_count to 0")?;
     Ok(())
 }
 

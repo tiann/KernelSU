@@ -31,3 +31,4 @@ Here are some differences:
 - KernelSU doesn't support `.replace` files, but it supports the `REMOVE` and `REPLACE` variables to remove or replace files and folders.
 - KernelSU adds the `boot-completed` stage to run scripts after the boot process is finished.
 - KernelSU adds the `post-mount` stage to run scripts after module mounting is complete.
+- KernelSU adds the `emulated-soft-reboot` stage to run scripts before userspace services are stopped during a [soft reboot](module.md#soft-reboot).

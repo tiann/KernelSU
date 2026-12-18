@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -19,7 +18,6 @@ import android.view.Window
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -230,47 +228,19 @@ class WebViewInterface(private val state: WebUIState) {
 
     @Deprecated("Use ksu.pm().listPackages() instead")
     @JavascriptInterface
-    fun listPackages(type: String): String {
-        val packageNames = webUIApps()
-            .filter { appInfo ->
-                if (appInfo.special) return@filter false
-                val flags = appInfo.packageInfo.applicationInfo?.flags ?: 0
-                when (type.lowercase()) {
-                    "system" -> (flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    "user" -> (flags and ApplicationInfo.FLAG_SYSTEM) == 0
-                    else -> true
-                }
-            }
-            .map { it.packageName }
-            .sorted()
-
-        val jsonArray = JSONArray()
-        for (pkgName in packageNames) {
-            jsonArray.put(pkgName)
-        }
-        return jsonArray.toString()
-    }
+    fun listPackages(type: String): String = JSONArray(KsuPm.packageNames(type).sorted()).toString()
 
     @Deprecated("Use ksu.pm().getPackagesInfo() instead")
     @JavascriptInterface
     fun getPackagesInfo(packageNamesJson: String): String {
         val packageNames = JSONArray(packageNamesJson)
         val jsonArray = JSONArray()
-        val appMap = webUIApps().filterNot { it.special }.associateBy { it.packageName }
+        val appMap = webUIPackages().associateBy { it.packageName }
         for (i in 0 until packageNames.length()) {
             val pkgName = packageNames.getString(i)
-            val appInfo = appMap[pkgName]
-            if (appInfo != null) {
-                val pkg = appInfo.packageInfo
-                val app = pkg.applicationInfo
-                val obj = JSONObject()
-                obj.put("packageName", pkg.packageName)
-                obj.put("versionName", pkg.versionName ?: "")
-                obj.put("versionCode", PackageInfoCompat.getLongVersionCode(pkg))
-                obj.put("appLabel", appInfo.label)
-                obj.put("isSystem", app?.let { (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0 } ?: JSONObject.NULL)
-                obj.put("uid", app?.uid ?: JSONObject.NULL)
-                jsonArray.put(obj)
+            val pkg = appMap[pkgName]
+            if (pkg != null) {
+                jsonArray.put(KsuPm.buildInfo(pkg))
             } else {
                 val obj = JSONObject()
                 obj.put("packageName", pkgName)

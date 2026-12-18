@@ -222,7 +222,10 @@ class NativeDocumentTest {
         val readme = """
             <img align="right" width="80" height="20" alt="Logo" src="data:image/png;base64,AA=="
                  srcset="data:image/png;base64,AAA= 1x, data:image/png;base64,$BLUE_PNG 0.5x">
-            <p>Introduction</p><p>The logo belongs beside the prose.</p>
+            <p>Introduction</p><p>The logo belongs beside the prose. The opening lines can sit beside the logo,
+            while the rest of this paragraph continues across the full document width below the bottom edge of the logo.
+            The wide continuation can use the space that was occupied by the image. End of prose.</p>
+            <p>After the float</p>
             <pre><code>first&#10;&#10;  second&#10;</code></pre>
             <p><picture>
               <source srcset="data:image/png;base64,AAA= 1x, data:image/png;base64,$BLUE_PNG 0.5x">
@@ -232,7 +235,9 @@ class NativeDocumentTest {
         compose.setContent {
             CompositionLocalProvider(LocalUiMode provides UiMode.Miuix) {
                 KernelSUTheme {
-                    NativeDocumentContent(readme, baseUrl = null) {}
+                    Box(Modifier.width(260.dp)) {
+                        NativeDocumentContent(readme, baseUrl = null) {}
+                    }
                 }
             }
         }
@@ -247,12 +252,58 @@ class NativeDocumentTest {
         assertTrue(logo.left >= intro.right && logo.top < intro.bottom)
         assertEquals(with(compose.density) { 80.dp.toPx() }, logo.width, 1f)
         assertEquals(logo.width, logo.height, 1f)
+        val narrow = compose.onNodeWithText("The logo belongs", substring = true).fetchSemanticsNode().boundsInRoot
+        val wide = compose.onNodeWithText("End of prose.", substring = true).fetchSemanticsNode().boundsInRoot
+        val after = compose.onNodeWithText("After the float").fetchSemanticsNode().boundsInRoot
+        assertTrue(narrow.top < logo.bottom && narrow.right <= logo.left)
+        assertTrue(wide.top >= logo.bottom && wide.bottom <= after.top)
+        assertEquals(after.width, wide.width, 1f)
         val intrinsic = compose.onNodeWithContentDescription("Intrinsic size")
         val expectedHeight = with(compose.density) { 2.dp.toPx() }
         compose.waitUntil(5_000) {
             kotlin.math.abs(intrinsic.fetchSemanticsNode().boundsInRoot.height - expectedHeight) <= 1f
         }
         compose.onNodeWithText("first\n\n  second").assertIsDisplayed()
+    }
+
+    @Test
+    fun alignedLinkedPictureAtTheStartOfAParagraphLetsTextWrapBelowIt() {
+        val target = "https://example.com/logo"
+        var opened: String? = null
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) { opened = uri }
+        }
+        val readme = """
+            <p dir="rtl"><a href="$target"><picture><img align="LEFT" width="96" height="96"
+              alt="Linked logo" src="data:image/png;base64,$BLUE_PNG"></picture></a>
+              First words of the introduction. This is a longer introduction with enough words to reach the bottom of
+              the logo. <a href="$target">Continue reading</a></p>
+        """.trimIndent()
+        compose.setContent {
+            CompositionLocalProvider(LocalUiMode provides UiMode.Miuix, LocalUriHandler provides uriHandler) {
+                KernelSUTheme {
+                    Box(Modifier.width(220.dp)) {
+                        Readme(readme)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            val bounds = compose.onAllNodesWithContentDescription("Linked logo").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+            bounds != null && kotlin.math.abs(bounds.height - with(compose.density) { 96.dp.toPx() }) <= 1f
+        }
+        val logoNode = compose.onNodeWithContentDescription("Linked logo")
+        val logo = logoNode.fetchSemanticsNode().boundsInRoot
+        val narrow = compose.onNodeWithText("First words", substring = true).fetchSemanticsNode().boundsInRoot
+        val continuation = compose.onNodeWithText("Continue reading", substring = true)
+        val wide = continuation.fetchSemanticsNode().boundsInRoot
+        assertTrue(narrow.left >= logo.right && narrow.top < logo.bottom)
+        assertTrue(wide.top >= logo.bottom && wide.right == narrow.right && wide.left == logo.left)
+        logoNode.performClick()
+        assertEquals(target, opened)
+        opened = null
+        continuation.performFirstLinkClick()
+        assertEquals(target, opened)
     }
 
     @Test

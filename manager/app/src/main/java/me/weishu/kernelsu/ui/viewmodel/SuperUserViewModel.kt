@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.data.model.AppList
 import me.weishu.kernelsu.data.repository.SettingsRepository
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.data.repository.SuperUserRepository
@@ -90,31 +91,27 @@ class SuperUserViewModel(
         private const val TAG = "SuperUserViewModel"
 
         private val appsLock = Any()
-        private var cachedApps: List<AppInfo> = emptyList()
-        private var cachedUserIds: List<Int> = emptyList()
-        private var appListScan: Deferred<Result<Pair<List<AppInfo>, List<Int>>>>? = null
+        private var cachedAppList: AppList? = null
+        private var appListScan: Deferred<Result<AppList>>? = null
         private val scanScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val groupedAppsLock = Any()
         private var cachedGroupedApps: List<GroupedApps> = emptyList()
 
         val apps: List<AppInfo>
-            get() = synchronized(appsLock) { cachedApps }
+            get() = synchronized(appsLock) { cachedAppList?.suApps.orEmpty() }
 
         // Callers join a scan in flight instead of starting a parallel one. useCache = false
         // still rescans when none is running, so a fresh screen sees newly installed apps.
         suspend fun loadApps(
             useCache: Boolean,
             repo: SuperUserRepository = SuperUserRepositoryImpl(),
-        ): Result<Pair<List<AppInfo>, List<Int>>> {
+        ): Result<AppList> {
             val scan = synchronized(appsLock) {
-                if (useCache && cachedApps.isNotEmpty()) return Result.success(cachedApps to cachedUserIds)
+                if (useCache) cachedAppList?.let { return Result.success(it) }
                 appListScan?.takeIf { it.isActive } ?: scanScope.async {
                     repo.getAppList()
-                        .onSuccess { (apps, ids) ->
-                            synchronized(appsLock) {
-                                cachedApps = apps
-                                cachedUserIds = ids
-                            }
+                        .onSuccess { list ->
+                            synchronized(appsLock) { cachedAppList = list }
                         }
                         .onFailure { Log.e(TAG, "loadApps failed", it) }
                 }.also { appListScan = it }
@@ -363,7 +360,8 @@ class SuperUserViewModel(
         refreshMutex.withLock {
             _uiState.update { it.copy(isRefreshing = true, error = null) }
 
-            loadApps(useCache = false, repo = repo).onSuccess { (newApps, ids) ->
+            loadApps(useCache = false, repo = repo).onSuccess { list ->
+                val newApps = list.suApps
                 val (cachedGroups, grouped) = withContext(Dispatchers.IO) {
                     val cached = buildCachedGroups(newApps)
                     val umountByUid = cached.associate { it.uid to it.shouldUmount }
@@ -372,7 +370,7 @@ class SuperUserViewModel(
 
                 updateCachedGroupedApps(cachedGroups)
                 updateVisibleApps(grouped)
-                _uiState.update { it.copy(userIds = ids, isRefreshing = false, hasLoaded = true) }
+                _uiState.update { it.copy(userIds = list.userIds, isRefreshing = false, hasLoaded = true) }
             }.onFailure { e ->
                 _uiState.update {
                     it.copy(
@@ -389,12 +387,16 @@ class SuperUserViewModel(
 
     private suspend fun refreshAppList(resort: Boolean = true) {
         refreshMutex.withLock {
-            val currentApps = synchronized(appsLock) { cachedApps }
-            if (currentApps.isEmpty()) return
+            val current = synchronized(appsLock) { cachedAppList } ?: return
 
-            repo.refreshProfiles(currentApps).onSuccess { updatedApps ->
-                // Update cache for static method
-                synchronized(appsLock) { cachedApps = updatedApps }
+            repo.refreshProfiles(current.suApps).onSuccess { refreshed ->
+                val updatedApps = synchronized(appsLock) {
+                    // A new scan may have finished while we read profiles
+                    if (cachedAppList === current) {
+                        cachedAppList = current.copy(suApps = refreshed)
+                    }
+                    cachedAppList?.suApps.orEmpty()
+                }
 
                 val (cachedGroups, grouped) = withContext(Dispatchers.IO) {
                     val cached = buildCachedGroups(updatedApps)

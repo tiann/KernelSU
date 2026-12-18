@@ -42,7 +42,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
         escape_to_root_for_init();
     } else if (likely(strstr(path, "/app_process") == NULL && strstr(path, "/adbd") == NULL &&
                       strstr(path, "/stub_zygote") == NULL)) {
-        ksu_clear_task_tracepoint_flag_if_needed(current);
+        ksu_unmark_current();
     }
 
     return 0;
