@@ -2,6 +2,7 @@
 <resources>
     <string name="home">Home</string>
     <string name="home_not_installed">Not installed</string>
+    <string name="home_limited_mode">Limited mode: full management is disabled because the Manager and kernel do not match.\nManager recognized: %1$s\nRoot available: %2$s\nKernel UAPI: %3$d\nManager UAPI: %4$d\nUpdate or downgrade the Manager to match the kernel, or update the kernel. Settings and diagnostics stay available.</string>
     <string name="home_click_to_install">Tap to install</string>
     <string name="home_working">Working</string>
     <string name="home_working_version">Version: %s</string>
