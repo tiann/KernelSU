@@ -94,7 +94,11 @@ class SulogViewModel(
                     else -> files.first()
                 }
                 val logLines = selectedFile?.let { readSulogFile(it.path) }.orEmpty()
-                val entries = parseSulogLines(logLines)
+                val entries = parseSulogLines(
+                    lines = logLines,
+                    fileName = selectedFile?.name,
+                    fileLastModifiedMillis = selectedFile?.lastModifiedMillis ?: -1L,
+                )
                 currentCoroutineContext().ensureActive()
                 _uiState.update { current ->
                     current.copy(
