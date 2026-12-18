@@ -11,6 +11,8 @@ use std::{
     },
     path::Path,
     process::Command,
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 use crate::defs::KSU_TEMP_BACKUP_DIR_NAME;
@@ -145,6 +147,27 @@ pub fn getprop(name: &str) -> Option<String> {
         );
     }
     value
+}
+
+fn service_state(name: &str) -> Option<String> {
+    getprop(&format!("init.svc.{name}"))
+}
+
+pub fn is_service_running(name: &str) -> bool {
+    service_state(name).as_deref() == Some("running")
+}
+
+/// Stop an init service, wait for it to exit, then start it again.
+///
+/// Unlike `ctl.restart`, init does not run the `onrestart` commands of a stopped service.
+pub fn restart_service(name: &str) -> Result<()> {
+    Command::new("stop").arg(name).status()?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while service_state(name).as_deref() != Some("stopped") && Instant::now() < deadline {
+        sleep(Duration::from_millis(20));
+    }
+    Command::new("start").arg(name).status()?;
+    Ok(())
 }
 
 pub fn is_safe_mode() -> bool {
