@@ -73,8 +73,9 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
     // will be blocked by SELinux because its fsec->sid is still u:r:su:s0 instead of u:r:ksu:s0.
     utils::reset_std()?;
 
-    // Late-load inherits the caller's mount namespace, so switch to init's.
+    // Late-load inherits the caller's mount namespace and environment, so restore init's.
     utils::switch_mnt_ns(1).context("Failed to switch to init mount namespace")?;
+    utils::restore_init_env();
 
     utils::umask(0);
 
