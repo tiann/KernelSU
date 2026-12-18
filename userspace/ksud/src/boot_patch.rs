@@ -39,32 +39,14 @@ mod android {
 
     pub(super) fn ensure_gki_kernel() -> Result<()> {
         let version = get_kernel_version()?;
-        let is_gki = version.0 == 5 && version.1 >= 10 || version.2 > 5;
-        ensure!(is_gki, "only support GKI kernel");
+        ensure!(super::is_gki_kernel(version), "only support GKI kernel");
         Ok(())
     }
 
     pub fn get_kernel_version() -> Result<(i32, i32, i32)> {
         let uname = rustix::system::uname();
         let version = uname.release().to_string_lossy();
-        let re = Regex::new(r"(\d+)\.(\d+)\.(\d+)")?;
-        if let Some(captures) = re.captures(&version) {
-            let major = captures
-                .get(1)
-                .and_then(|m| m.as_str().parse::<i32>().ok())
-                .ok_or_else(|| anyhow!("Major version parse error"))?;
-            let minor = captures
-                .get(2)
-                .and_then(|m| m.as_str().parse::<i32>().ok())
-                .ok_or_else(|| anyhow!("Minor version parse error"))?;
-            let patch = captures
-                .get(3)
-                .and_then(|m| m.as_str().parse::<i32>().ok())
-                .ok_or_else(|| anyhow!("Patch version parse error"))?;
-            Ok((major, minor, patch))
-        } else {
-            Err(anyhow!("Invalid kernel version string"))
-        }
+        super::parse_kernel_version(&version)
     }
 
     fn parse_kmi(version: &str) -> Result<String> {
@@ -324,6 +306,33 @@ rm -f /data/adb/post-fs-data.d/post_ota.sh
 
 #[cfg(target_os = "android")]
 pub use android::*;
+
+#[cfg(any(target_os = "android", test))]
+const fn is_gki_kernel(version: (i32, i32, i32)) -> bool {
+    version.0 > 5 || (version.0 == 5 && version.1 >= 10)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn parse_kernel_version(version: &str) -> Result<(i32, i32, i32)> {
+    let re = Regex::new(r"(\d+)\.(\d+)\.(\d+)")?;
+    if let Some(captures) = re.captures(version) {
+        let major = captures
+            .get(1)
+            .and_then(|m| m.as_str().parse::<i32>().ok())
+            .ok_or_else(|| anyhow!("Major version parse error"))?;
+        let minor = captures
+            .get(2)
+            .and_then(|m| m.as_str().parse::<i32>().ok())
+            .ok_or_else(|| anyhow!("Minor version parse error"))?;
+        let patch = captures
+            .get(3)
+            .and_then(|m| m.as_str().parse::<i32>().ok())
+            .ok_or_else(|| anyhow!("Patch version parse error"))?;
+        Ok((major, minor, patch))
+    } else {
+        Err(anyhow!("Invalid kernel version string"))
+    }
+}
 
 fn map_file(file: &Path) -> Result<Mmap> {
     let mut f = File::open(file).with_context(|| format!("open {}", file.display()))?;
@@ -1264,7 +1273,7 @@ mod block_modules_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_kmi, parse_kmi};
+    use super::{format_kmi, is_gki_kernel, parse_kernel_version, parse_kmi};
 
     #[test]
     fn kmi_without_generation_split_is_unchanged() {
@@ -1302,5 +1311,37 @@ mod tests {
         assert_eq!(parse_kmi(banner).unwrap(), "android17-6.18-kg6");
         let banner = b"\0Linux version 6.6.50-android15-8-gabcdef012345 (build-user@build-host)\0";
         assert_eq!(parse_kmi(banner).unwrap(), "android15-6.6");
+    }
+
+    #[test]
+    fn gki_kernel_version_checks_major_not_patch() {
+        // 6.x+ kernels with low patch levels (<= 5) are valid GKI kernels.
+        assert!(is_gki_kernel(
+            parse_kernel_version("6.1.0-android14-0").unwrap()
+        ));
+        assert!(is_gki_kernel(
+            parse_kernel_version("6.6.1-android15-0").unwrap()
+        ));
+        assert!(is_gki_kernel(
+            parse_kernel_version("6.12.5-android16-0").unwrap()
+        ));
+        assert!(is_gki_kernel(
+            parse_kernel_version("6.18.0-android17-5").unwrap()
+        ));
+        assert!(is_gki_kernel((7, 0, 0)));
+
+        // 5.10+ kernels are GKI regardless of patch level.
+        assert!(is_gki_kernel((5, 10, 0)));
+        assert!(is_gki_kernel((5, 15, 41)));
+
+        // Pre-5.10 kernels are non-GKI even when patch level exceeds 5.
+        assert!(!is_gki_kernel(
+            parse_kernel_version("5.4.210-android12-9").unwrap()
+        ));
+        assert!(!is_gki_kernel(
+            parse_kernel_version("4.19.157-perf").unwrap()
+        ));
+        assert!(!is_gki_kernel((5, 9, 100)));
+        assert!(!is_gki_kernel((4, 14, 0)));
     }
 }
