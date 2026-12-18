@@ -25,6 +25,8 @@ import me.weishu.kernelsu.core.utils.DataSourceChannel
 import me.weishu.kernelsu.data.registry.DownloadVerificationException
 import me.weishu.kernelsu.data.registry.RegistryDownloadStore
 import me.weishu.kernelsu.data.registry.copyForInstall
+import me.weishu.kernelsu.data.repository.isSoftRebootPreferred
+import me.weishu.kernelsu.data.script.ScriptPackage
 import me.weishu.kernelsu.ksuApp
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -48,9 +50,18 @@ private fun getKsuDaemonPath(): String {
 // Single-quote a value for safe interpolation
 private fun String.shellQuote(): String = "'" + replace("'", "'\\''") + "'"
 
-data class FlashResult(val code: Int, val err: String, val showReboot: Boolean) {
-    constructor(result: Shell.Result, showReboot: Boolean) : this(result.code, result.err.joinToString("\n"), showReboot)
-    constructor(result: Shell.Result) : this(result, result.isSuccess)
+enum class RebootSuggestion {
+    NONE,
+    SOFT,
+    HARD,
+}
+
+data class FlashResult(val code: Int, val err: String, val rebootSuggestion: RebootSuggestion = RebootSuggestion.NONE) {
+    constructor(result: Shell.Result, rebootSuggestion: RebootSuggestion) :
+        this(result.code, result.err.joinToString("\n"), rebootSuggestion)
+
+    constructor(result: Shell.Result, showReboot: Boolean = result.isSuccess) :
+        this(result, if (showReboot) RebootSuggestion.HARD else RebootSuggestion.NONE)
 }
 
 object KsuCli {
@@ -243,12 +254,16 @@ fun flashModule(
             }
             val message = "! ${e.message ?: "Failed to read module"}"
             onStderr(message)
-            return FlashResult(1, message, false)
+            return FlashResult(1, message)
         }
         val cmd = "module install ${file.absolutePath}"
         val result = flashWithIO("${getKsuDaemonPath()} $cmd", onStdout, onStderr)
         Log.i("KernelSU", "install module $uri result: $result")
-        return FlashResult(result, result.isSuccess && moduleNeedsReboot(file))
+        return if (result.isSuccess) {
+            FlashResult(result, moduleRebootSuggestion(file))
+        } else {
+            FlashResult(result)
+        }
     } finally {
         file.delete()
     }
@@ -256,16 +271,30 @@ fun flashModule(
 
 private val MODULE_ID_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9._-]+$")
 
-// A hot installed module goes live without leaving the "update" flag behind
-private fun moduleNeedsReboot(zip: File): Boolean {
-    val id = runCatching {
+private fun moduleRebootSuggestion(zip: File): RebootSuggestion {
+    val props = runCatching {
         ZipFile(zip).use { archive ->
-            val entry = archive.getEntry("module.prop") ?: return@use null
-            archive.getInputStream(entry).bufferedReader().useLines { lines ->
-                lines.map { it.trim() }.firstOrNull { it.startsWith("id=") }?.substringAfter('=')?.trim()
+            val entry = archive.getEntry(ScriptPackage.MODULE_PROP) ?: return@use null
+            archive.getInputStream(entry).bufferedReader().use { reader ->
+                ScriptPackage.parseModuleProp(reader.readText())
             }
         }
     }.getOrNull()
+
+    return when (props?.get("reboot")?.trim()) {
+        "none" -> RebootSuggestion.NONE
+        "soft" -> RebootSuggestion.SOFT
+        "hard" -> RebootSuggestion.HARD
+        else -> when {
+            !moduleNeedsReboot(props?.get("id")?.trim()) -> RebootSuggestion.NONE
+            isSoftRebootPreferred() -> RebootSuggestion.SOFT
+            else -> RebootSuggestion.HARD
+        }
+    }
+}
+
+// A hot installed module goes live without leaving the "update" flag behind
+private fun moduleNeedsReboot(id: String?): Boolean {
     if (id == null || !MODULE_ID_REGEX.matches(id)) return true
     val dir = "/data/adb/modules/$id"
     // Any failure to check counts as needing a reboot
@@ -490,7 +519,7 @@ fun downloadBoot(
         }
     } catch (e: Exception) {
         bootFile.delete()
-        return FlashResult(-1, e.message ?: "Download failed", false)
+        return FlashResult(-1, e.message ?: "Download failed")
     }
 
     // init_boot/vendor_boot carry no kernel, so their KMI comes from the
@@ -505,7 +534,7 @@ fun downloadBoot(
     }
     if (autoKmi == null && lkm is LkmSelection.KmiNone) {
         bootFile.delete()
-        return FlashResult(-1, "Failed to determine KMI from the package", false)
+        return FlashResult(-1, "Failed to determine KMI from the package")
     }
 
     var cmd = "${getKsuDaemonPath()} boot-patch -b ${bootFile.absolutePath}"
