@@ -16,6 +16,7 @@
 
 #include "feature/sulog.h"
 #include "infra/event_queue.h"
+#include "infra/pidns.h"
 #include "klog.h" // IWYU pragma: keep
 #include "sulog/event.h"
 
@@ -93,9 +94,10 @@ static void ksu_sulog_fill_task_info(struct ksu_sulog_event *event, __u16 event_
     event->version = KSU_SULOG_EVENT_VERSION;
     event->event_type = event_type;
     event->retval = retval;
-    event->pid = task_pid_nr(current);
-    event->tgid = task_tgid_nr(current);
-    event->ppid = task_ppid_nr(current);
+    // Readers are in Android, report pids as Android sees them
+    event->pid = task_pid_nr_ns(current, ksu_android_pidns());
+    event->tgid = task_tgid_nr_ns(current, ksu_android_pidns());
+    event->ppid = task_ppid_nr_ns(current, ksu_android_pidns());
     event->uid = current_uid().val;
     event->euid = current_euid().val;
     get_task_comm(event->comm, current);

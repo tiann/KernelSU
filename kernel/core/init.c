@@ -29,6 +29,7 @@
 #include "feature/module_blacklist.h"
 #include "feature/shell_su_adb_only.h"
 #include "infra/symbol_resolver.h"
+#include "infra/pidns.h"
 #include "preinit/preinit.h"
 
 #if defined(__x86_64__) && !defined(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER)
@@ -114,7 +115,7 @@ int __init kernelsu_init(void)
 #endif
 
 #ifdef MODULE
-    ksu_late_loaded = (current->pid != 1);
+    ksu_late_loaded = ksu_pidns_is_late_load();
 #else
     ksu_late_loaded = false;
 #endif
@@ -147,6 +148,10 @@ int __init kernelsu_init(void)
         ksu_cred = NULL;
         return ret;
     }
+
+    // After the last failure return, as it may pin a namespace, and before
+    // any hook: marking and init checks depend on Android's pid namespace
+    ksu_pidns_init(ksu_late_loaded);
 
     ksu_syscall_hook_init();
 
@@ -248,6 +253,9 @@ void __exit kernelsu_exit(void)
     ksu_module_blacklist_exit();
 
     put_cred(ksu_cred);
+
+    // Last: everything above may still look at Android's pid namespace
+    ksu_pidns_exit();
 }
 
 #if NEED_OWN_STACKPROTECTOR

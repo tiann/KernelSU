@@ -19,7 +19,24 @@
 #include "hook/syscall_hook.h"
 #include "hook/syscall_event_bridge.h"
 #include "feature/adb_root.h"
+#include "infra/pidns.h"
 #include "preinit/preinit.h"
+
+/*
+ * Keep tasks outside Android's pid namespace (a container host) out of every
+ * KernelSU hook. A host task may still carry a mark it inherited while that
+ * namespace was undecided, drop it; a pidns=child candidate for Android's init
+ * keeps its mark so that its init exec can still decide the namespace.
+ */
+static __always_inline bool ksu_skip_non_android(void)
+{
+    if (likely(ksu_task_in_android_pidns(current)))
+        return false;
+
+    if (!ksu_task_may_be_in_android_pidns(current))
+        ksu_unmark_current();
+    return true;
+}
 
 static int ksu_handle_init_mark_tracker(const char __user **filename_user)
 {
@@ -50,7 +67,7 @@ static int ksu_handle_init_mark_tracker(const char __user **filename_user)
 
 long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
 {
-    if (!ksu_su_compat_enabled)
+    if (unlikely(ksu_skip_non_android()) || !ksu_su_compat_enabled)
         return ksu_syscall_table[orig_nr](regs);
 
     return ksu_handle_stat_sucompat(orig_nr, (struct pt_regs *)regs);
@@ -58,7 +75,7 @@ long __nocfi ksu_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
 
 long __nocfi ksu_hook_faccessat(int orig_nr, const struct pt_regs *regs)
 {
-    if (!ksu_su_compat_enabled)
+    if (unlikely(ksu_skip_non_android()) || !ksu_su_compat_enabled)
         return ksu_syscall_table[orig_nr](regs);
 
     return ksu_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
@@ -81,7 +98,8 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
     struct ksu_sulog_pending_event *pending_root_execve = NULL;
     long ret;
 
-    if (static_branch_unlikely(&ksud_execve_key)) {
+    // Before the gate below: this exec may decide Android's pid namespace
+    if (static_branch_unlikely(&ksud_execve_key) && ksu_task_may_be_in_android_pidns(current)) {
         if (execveat) {
             ksu_execveat_hook_ksud(regs);
         } else {
@@ -89,19 +107,23 @@ static long __nocfi ksu_hook_execve_common(int orig_nr, const struct pt_regs *re
         }
     }
 
+    if (unlikely(ksu_skip_non_android()))
+        return ksu_syscall_table[orig_nr](regs);
+
     /*
      * Newer Android releases' init execs selinux_setup with execveat()
      * rather than execve(). Only an AT_EMPTY_PATH exec of an fd has no
      * path for preinit to swap.
      */
-    if (unlikely(current->pid == 1) && (!execveat || !(PT_REGS_PARM5(regs) & AT_EMPTY_PATH)) &&
+    if (unlikely(ksu_is_android_init(current)) && (!execveat || !(PT_REGS_PARM5(regs) & AT_EMPTY_PATH)) &&
         ksu_preinit_handle_execve(filename_user, argv_user, orig_nr, (struct pt_regs *)regs, &ret))
         return ret;
 
     if (current_euid().val == 0)
         pending_root_execve = ksu_sulog_capture_root_execve(*filename_user, argv_user, GFP_KERNEL);
 
-    if (current->pid != 1 && current_is_init) {
+    // A child of Android's init that has not left the init domain yet
+    if (current_is_init && !ksu_is_android_init(current)) {
         ksu_handle_init_mark_tracker(filename_user);
         ret = execveat ? ksu_adb_root_handle_execveat((struct pt_regs *)regs) :
                          ksu_adb_root_handle_execve((struct pt_regs *)regs);
@@ -132,6 +154,9 @@ long __nocfi ksu_hook_execveat(int orig_nr, const struct pt_regs *regs)
 
 long __nocfi ksu_hook_setresuid(int orig_nr, const struct pt_regs *regs)
 {
+    if (unlikely(ksu_skip_non_android()))
+        return ksu_syscall_table[orig_nr](regs);
+
     uid_t old_uid = current_uid().val;
     long ret = ksu_syscall_table[orig_nr](regs);
 
