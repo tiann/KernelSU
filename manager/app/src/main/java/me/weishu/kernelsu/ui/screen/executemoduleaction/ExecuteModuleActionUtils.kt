@@ -1,6 +1,6 @@
 package me.weishu.kernelsu.ui.screen.executemoduleaction
 
-import android.os.Environment
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -15,10 +15,7 @@ import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.data.repository.ModuleRepositoryImpl
 import me.weishu.kernelsu.ui.util.runModuleAction
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import me.weishu.kernelsu.ui.util.saveLogToDownloads
 
 @Composable
 fun ExecuteModuleActionEffect(
@@ -93,6 +90,7 @@ fun ExecuteModuleActionEffect(
 }
 
 fun saveLog(
+    context: Context,
     logContent: StringBuilder,
     scope: CoroutineScope,
     fileNamePrefix: String = "KernelSU_module_action_log",
@@ -100,14 +98,15 @@ fun saveLog(
 ): () -> Unit {
     return {
         scope.launch {
-            val format = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.getDefault())
-            val date = format.format(Date())
-            val file = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "${fileNamePrefix}_${date}.log"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    saveLogToDownloads(context, fileNamePrefix, logContent.toString())
+                }
+            }
+            result.fold(
+                onSuccess = { path -> showMessage("Log saved to $path") },
+                onFailure = { e -> showMessage("Failed to save log: ${e.message ?: e.javaClass.simpleName}") }
             )
-            file.writeText(logContent.toString())
-            showMessage("Log saved to ${file.absolutePath}")
         }
     }
 }
