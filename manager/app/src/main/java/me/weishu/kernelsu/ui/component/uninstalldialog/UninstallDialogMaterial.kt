@@ -23,11 +23,16 @@ import me.weishu.kernelsu.ui.screen.flash.UninstallType.RESTORE_STOCK_IMAGE
 @Composable
 fun UninstallDialogMaterial(
     show: Boolean,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    restoreOnly: Boolean = false
 ) {
     val navigator = LocalNavigator.current
-    val options = listOf(
-        // TEMPORARY,
+    // In late-load (jailbreak) mode KernelSU is not installed to a partition,
+    // so permanent uninstall does not apply. Restoring the stock image must
+    // stay available: it is the way back if a partition was flashed anyway.
+    val options = if (restoreOnly) listOf(
+        RESTORE_STOCK_IMAGE
+    ) else listOf(
         PERMANENT,
         RESTORE_STOCK_IMAGE
     )
