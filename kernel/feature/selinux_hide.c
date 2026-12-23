@@ -1,4 +1,5 @@
 #include "selinux_hide.h"
+#include "infra/kernel_call.h"
 #include "infra/symbol_resolver.h"
 #include "linux/jump_label.h"
 #include "linux/rcupdate.h"
@@ -77,30 +78,37 @@ static int security_sid_to_context_with_policy(struct selinux_policy *policy, u3
 static int security_context_to_sid_live(const char *scontext, u32 scontext_len, u32 *sid);
 static void security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, u32 tsid, u16 tclass,
                                                  struct av_decision *avd);
-static void (*security_dump_masked_av_fn)(struct policydb *policydb, struct context *scontext, struct context *tcontext,
-                                          u16 tclass, u32 permissions, const char *reason) = NULL;
-static void (*context_struct_compute_av_fn)(struct policydb *policydb, struct context *scontext,
-                                            struct context *tcontext, u16 tclass, struct av_decision *avd,
-                                            struct extended_perms *xperms) = NULL;
-static int (*cap_capable_fn)(const struct cred *cred, struct user_namespace *targ_ns, int cap,
-                             unsigned int opts) = NULL;
-static void (*audit_log_n_untrustedstring_fn)(struct audit_buffer *ab, const char *string, size_t len) = NULL;
+// Kernel functions found through kallsyms. Several of them have no ENDBR on IBT kernels (static, or
+// sealed because the kernel never calls them through a pointer), so they are called as static calls:
+// see infra/kernel_call.h.
+typedef void security_dump_masked_av_t(struct policydb *policydb, struct context *scontext, struct context *tcontext,
+                                       u16 tclass, u32 permissions, const char *reason);
+KSU_DEFINE_KERNEL_CALL(security_dump_masked_av, security_dump_masked_av_t);
+typedef void context_struct_compute_av_t(struct policydb *policydb, struct context *scontext, struct context *tcontext,
+                                         u16 tclass, struct av_decision *avd, struct extended_perms *xperms);
+KSU_DEFINE_KERNEL_CALL(context_struct_compute_av, context_struct_compute_av_t);
+typedef int cap_capable_t(const struct cred *cred, struct user_namespace *targ_ns, int cap, unsigned int opts);
+KSU_DEFINE_KERNEL_CALL(cap_capable, cap_capable_t);
+typedef void audit_log_n_untrustedstring_t(struct audit_buffer *ab, const char *string, size_t len);
+KSU_DEFINE_KERNEL_CALL(audit_log_n_untrustedstring, audit_log_n_untrustedstring_t);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-static int (*security_validate_transition_fn)(u32 oldsid, u32 newsid, u32 tasksid, u16 tclass) = NULL;
+typedef int security_validate_transition_t(u32 oldsid, u32 newsid, u32 tasksid, u16 tclass);
 #else
-static int (*security_validate_transition_fn)(struct selinux_state *state, u32 oldsid, u32 newsid, u32 tasksid,
-                                              u16 tclass) = NULL;
+typedef int security_validate_transition_t(struct selinux_state *state, u32 oldsid, u32 newsid, u32 tasksid,
+                                           u16 tclass);
 #endif
+KSU_DEFINE_KERNEL_CALL(security_validate_transition, security_validate_transition_t);
 
 static write_op_fn *context_write, *access_write;
 static write_op_fn orig_context_write, orig_access_write;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(__VA_ARGS__)
+#define ksu_security_validate_transition_compat(...) ksu_kernel_call(security_validate_transition)(__VA_ARGS__)
 #else
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(&selinux_state, __VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(&selinux_state, __VA_ARGS__)
+#define ksu_security_validate_transition_compat(...)                                                               \
+    ksu_kernel_call(security_validate_transition)(&selinux_state, __VA_ARGS__)
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
@@ -332,7 +340,8 @@ call_orig:
     return ((setprocattr_fn)selinux_setprocattr_hook.original)(name, value, size);
 }
 
-static int (*inode_doinit_with_dentry_fn)(struct inode *inode, struct dentry *dentry);
+typedef int inode_doinit_with_dentry_t(struct inode *inode, struct dentry *dentry);
+KSU_DEFINE_KERNEL_CALL(inode_doinit_with_dentry, inode_doinit_with_dentry_t);
 static struct ksu_lsm_hook selinux_inode_setxattr_hook;
 typedef typeof(((union security_list_options *)0)->inode_setxattr) inode_setxattr_fn;
 
@@ -357,7 +366,8 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         goto call_orig;
 
     // Keep native force parsing for callers with CAP_MAC_ADMIN
-    if (!cap_capable_fn || !cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+    if (!ksu_has_kernel_call(cap_capable) ||
+        !ksu_kernel_call(cap_capable)(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
 
     sbsec = ksu_selinux_superblock(inode->i_sb);
@@ -378,7 +388,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         return PTR_ERR(isec);
     // Match backing_inode_security: keep old label if reload fails
     if (READ_ONCE(isec->initialized) != LABEL_INITIALIZED)
-        inode_doinit_with_dentry_fn(inode, dentry);
+        ksu_kernel_call(inode_doinit_with_dentry)(inode, dentry);
 
     ad.type = LSM_AUDIT_DATA_DENTRY;
     ad.u.dentry = dentry;
@@ -398,7 +408,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         struct audit_buffer *ab;
         size_t audit_size = value ? size : 0;
 
-        if (!audit_log_n_untrustedstring_fn)
+        if (!ksu_has_kernel_call(audit_log_n_untrustedstring))
             goto call_orig;
 
         // Strip only final NUL so embedded NUL bytes remain in audit log
@@ -407,7 +417,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         ab = audit_log_start(audit_context(), GFP_ATOMIC, AUDIT_SELINUX_ERR);
         if (ab) {
             audit_log_format(ab, "op=setxattr invalid_context=");
-            audit_log_n_untrustedstring_fn(ab, value, audit_size);
+            ksu_kernel_call(audit_log_n_untrustedstring)(ab, value, audit_size);
             audit_log_end(ab);
         }
     }
@@ -417,7 +427,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
     rc = ksu_avc_has_perm_compat(sid, newsid, isec->sclass, FILE__RELABELTO, &ad);
     if (rc)
         return rc;
-    if (!security_validate_transition_fn)
+    if (!ksu_has_kernel_call(security_validate_transition))
         goto call_orig;
     rc = ksu_security_validate_transition_compat(isec->sid, newsid, sid, isec->sclass);
     if (rc)
@@ -445,10 +455,10 @@ static int selinux_hide_init_setxattr()
     if (ret)
         return ret;
 
-    inode_doinit_with_dentry_fn = ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry");
+    ksu_set_kernel_call(inode_doinit_with_dentry, ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry"));
     // Set original before publishing callback to other CPUs
     selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_inode_setxattr");
-    if (!inode_doinit_with_dentry_fn || !selinux_inode_setxattr_hook.original)
+    if (!ksu_has_kernel_call(inode_doinit_with_dentry) || !selinux_inode_setxattr_hook.original)
         return -ENOENT;
     return 0;
 }
@@ -546,25 +556,25 @@ static int ksu_selinux_hide_enable()
     }
     hook_selinux_status_open();
 
-    security_dump_masked_av_fn = find_kernel_symbol_exact("security_dump_masked_av");
-    if (!security_dump_masked_av_fn) {
+    ksu_set_kernel_call(security_dump_masked_av, find_kernel_symbol_exact("security_dump_masked_av"));
+    if (!ksu_has_kernel_call(security_dump_masked_av)) {
         pr_warn("security_dump_masked_av not found!\n");
     }
-    context_struct_compute_av_fn = find_kernel_symbol_exact("context_struct_compute_av");
-    if (!context_struct_compute_av_fn) {
+    ksu_set_kernel_call(context_struct_compute_av, find_kernel_symbol_exact("context_struct_compute_av"));
+    if (!ksu_has_kernel_call(context_struct_compute_av)) {
         pr_warn("context_struct_compute_av not found!\n");
     }
 
-    cap_capable_fn = find_kernel_symbol_exact("cap_capable");
-    if (!cap_capable_fn) {
+    ksu_set_kernel_call(cap_capable, find_kernel_symbol_exact("cap_capable"));
+    if (!ksu_has_kernel_call(cap_capable)) {
         pr_warn("cap_capable not found!\n");
     }
-    audit_log_n_untrustedstring_fn = find_kernel_symbol_exact("audit_log_n_untrustedstring");
-    if (!audit_log_n_untrustedstring_fn) {
+    ksu_set_kernel_call(audit_log_n_untrustedstring, find_kernel_symbol_exact("audit_log_n_untrustedstring"));
+    if (!ksu_has_kernel_call(audit_log_n_untrustedstring)) {
         pr_warn("audit_log_n_untrustedstring not found!\n");
     }
-    security_validate_transition_fn = find_kernel_symbol_exact("security_validate_transition");
-    if (!security_validate_transition_fn) {
+    ksu_set_kernel_call(security_validate_transition, find_kernel_symbol_exact("security_validate_transition"));
+    if (!ksu_has_kernel_call(security_validate_transition)) {
         pr_warn("security_validate_transition not found!\n");
     }
 
@@ -1259,8 +1269,8 @@ static void __nocfi type_attribute_bounds_av(struct policydb *policydb, struct c
     avd->allowed &= ~masked;
 
     /* audit masked permissions */
-    if (security_dump_masked_av_fn)
-        security_dump_masked_av_fn(policydb, scontext, tcontext, tclass, masked, "bounds");
+    if (ksu_has_kernel_call(security_dump_masked_av))
+        ksu_kernel_call(security_dump_masked_av)(policydb, scontext, tcontext, tclass, masked, "bounds");
 }
 
 /*
@@ -1576,8 +1586,8 @@ static void __nocfi security_compute_av_user_with_policy(struct selinux_policy *
         goto out;
     }
 
-    if (context_struct_compute_av_fn) {
-        context_struct_compute_av_fn(policydb, scontext, tcontext, tclass, avd, NULL);
+    if (ksu_has_kernel_call(context_struct_compute_av)) {
+        ksu_kernel_call(context_struct_compute_av)(policydb, scontext, tcontext, tclass, avd, NULL);
     } else {
         context_struct_compute_av(policydb, scontext, tcontext, tclass, avd, NULL);
     }

@@ -6,6 +6,7 @@
 #include <linux/mutex.h>
 #include <linux/nospec.h>
 #include <asm/cacheflush.h>
+#include "infra/kernel_call.h"
 #include "infra/symbol_resolver.h"
 #include "../patch_memory.h"
 #include "arch.h"
@@ -227,8 +228,10 @@ static long my_x64_sys_call(const struct pt_regs *regs, unsigned int nr)
 static void *do_syscall_64_patch_addr;
 static char do_syscall_64_orig_insn[14];
 
-static long (*syscall_enter_from_user_mode_fn)(struct pt_regs *regs, long syscall);
-static void (*syscall_exit_to_user_mode_fn)(struct pt_regs *regs);
+typedef long syscall_enter_from_user_mode_t(struct pt_regs *regs, long syscall);
+KSU_DEFINE_KERNEL_CALL(syscall_enter_from_user_mode, syscall_enter_from_user_mode_t);
+typedef void syscall_exit_to_user_mode_t(struct pt_regs *regs);
+KSU_DEFINE_KERNEL_CALL(syscall_exit_to_user_mode, syscall_exit_to_user_mode_t);
 
 static __always_inline bool my_do_syscall_x64(struct pt_regs *regs, int nr)
 {
@@ -248,7 +251,7 @@ static __always_inline bool my_do_syscall_x64(struct pt_regs *regs, int nr)
 
 static void __nocfi my_do_syscall_64(struct pt_regs *regs, int nr)
 {
-    nr = syscall_enter_from_user_mode_fn(regs, nr);
+    nr = ksu_kernel_call(syscall_enter_from_user_mode)(regs, nr);
     // Pick up the tracepoint's nr rewrite unless the syscall is skipped (-1, e.g. seccomp)
     if (nr != -1)
         nr = syscall_get_nr(current, regs);
@@ -260,7 +263,7 @@ static void __nocfi my_do_syscall_64(struct pt_regs *regs, int nr)
         regs->ax = -ENOSYS;
     }
 
-    syscall_exit_to_user_mode_fn(regs);
+    ksu_kernel_call(syscall_exit_to_user_mode)(regs);
 }
 #endif
 #endif
@@ -317,11 +320,11 @@ void __init __nocfi ksu_syscall_hook_init(void)
     // Before 5.16 always patch do_syscall_64 as well: such a kernel may have
     // x64_sys_call backported without fb13b11d.
     if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 16, 0) || !x64_sys_call_patch_addr) {
-        syscall_enter_from_user_mode_fn = find_kernel_symbol_exact("syscall_enter_from_user_mode");
-        syscall_exit_to_user_mode_fn = find_kernel_symbol_exact("syscall_exit_to_user_mode");
-        pr_info("syscall_enter_from_user_mode: 0x%lx, syscall_exit_to_user_mode: 0x%lx\n",
-                (unsigned long)syscall_enter_from_user_mode_fn, (unsigned long)syscall_exit_to_user_mode_fn);
-        if (syscall_enter_from_user_mode_fn && syscall_exit_to_user_mode_fn) {
+        ksu_set_kernel_call(syscall_enter_from_user_mode, find_kernel_symbol_exact("syscall_enter_from_user_mode"));
+        ksu_set_kernel_call(syscall_exit_to_user_mode, find_kernel_symbol_exact("syscall_exit_to_user_mode"));
+        pr_info("syscall_enter_from_user_mode: %d, syscall_exit_to_user_mode: %d\n",
+                ksu_has_kernel_call(syscall_enter_from_user_mode), ksu_has_kernel_call(syscall_exit_to_user_mode));
+        if (ksu_has_kernel_call(syscall_enter_from_user_mode) && ksu_has_kernel_call(syscall_exit_to_user_mode)) {
             patch_abs_jump("do_syscall_64", &do_syscall_64_patch_addr, my_do_syscall_64, do_syscall_64_orig_insn);
         }
     }
