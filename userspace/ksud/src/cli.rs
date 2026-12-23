@@ -48,6 +48,10 @@ enum Commands {
         #[arg(long, default_missing_value = "5555", num_args = 0..=1)]
         magica: Option<u16>,
 
+        /// Kernel module path. Defaults to the embedded module for the detected KMI
+        #[arg(long)]
+        module: Option<PathBuf>,
+
         /// Pass allow_shell=1 when loading kernelsu.ko
         #[arg(long)]
         allow_shell: bool,
@@ -660,18 +664,20 @@ pub fn run() -> Result<()> {
         },
         Commands::LateLoad {
             magica,
+            module,
             allow_shell,
             post_magica,
             kmi,
             package_name,
         } => {
             if let Some(port) = magica {
-                return crate::magica::run(port, &package_name, allow_shell).map_err(|e| {
-                    error!("Error running magica: {e}");
-                    e
-                });
+                return crate::magica::run(port, &package_name, allow_shell, module.as_deref())
+                    .map_err(|e| {
+                        error!("Error running magica: {e}");
+                        e
+                    });
             }
-            let result = crate::late_load::run(&package_name, kmi, allow_shell);
+            let result = crate::late_load::run(&package_name, kmi, allow_shell, module.as_deref());
             if post_magica {
                 info!("Restoring adb properties (post-magica cleanup)...");
                 if let Err(e) = crate::magica::disable_adb_root() {
@@ -838,4 +844,63 @@ pub fn run() -> Result<()> {
         log::error!("Error: {e:?}");
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Args, Commands};
+    use clap::Parser;
+    use std::path::PathBuf;
+
+    #[test]
+    fn late_load_accepts_explicit_module() {
+        let args = Args::try_parse_from([
+            "ksud",
+            "late-load",
+            "--module",
+            "/data/local/tmp/custom_kernelsu.ko",
+        ])
+        .unwrap();
+
+        match args.command {
+            Commands::LateLoad { module, .. } => assert_eq!(
+                module,
+                Some(PathBuf::from("/data/local/tmp/custom_kernelsu.ko"))
+            ),
+            _ => panic!("expected late-load command"),
+        }
+    }
+
+    #[test]
+    fn late_load_keeps_embedded_module_as_default() {
+        let args = Args::try_parse_from(["ksud", "late-load"]).unwrap();
+
+        match args.command {
+            Commands::LateLoad { module, .. } => assert_eq!(module, None),
+            _ => panic!("expected late-load command"),
+        }
+    }
+
+    #[test]
+    fn magica_late_load_accepts_explicit_module() {
+        let args = Args::try_parse_from([
+            "ksud",
+            "late-load",
+            "--magica",
+            "--module",
+            "/data/local/tmp/custom_kernelsu.ko",
+        ])
+        .unwrap();
+
+        match args.command {
+            Commands::LateLoad { magica, module, .. } => {
+                assert_eq!(magica, Some(5555));
+                assert_eq!(
+                    module,
+                    Some(PathBuf::from("/data/local/tmp/custom_kernelsu.ko"))
+                );
+            }
+            _ => panic!("expected late-load command"),
+        }
+    }
 }
