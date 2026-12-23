@@ -1,9 +1,12 @@
 KDIR := $(KDIR)
 MDIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 ODIR := $(MDIR)
-KMI := $(notdir $(patsubst %/,%,$(KDIR)))
+KERNEL_RELEASE := $(shell cat $(KDIR)/include/config/kernel.release 2>/dev/null)
+KERNEL_HAS_MO := $(shell echo "$(KERNEL_RELEASE)" | \
+	awk -F. '{print ($$1 > 6 || ($$1 == 6 && $$2 >= 13))}')
 
-ifeq ($(KMI),android17-6.18)
+# Linux 6.13 added MO= for a separate module output directory.
+ifeq ($(KERNEL_HAS_MO),1)
 KBUILD_ARGS := M=$(MDIR) MO=$(ODIR)
 else
 KBUILD_ARGS := M=$(ODIR) src=$(MDIR)
@@ -12,7 +15,7 @@ endif
 $(info -- KDIR: $(KDIR))
 $(info -- MDIR: $(MDIR))
 $(info -- OUTPUT DIR: $(ODIR))
-$(info -- KMI: $(KMI))
+$(info -- KERNEL RELEASE: $(KERNEL_RELEASE))
 $(info -- KBUILD_ARGS: $(KBUILD_ARGS))
 
 .PHONY: all compdb clean format check-format
