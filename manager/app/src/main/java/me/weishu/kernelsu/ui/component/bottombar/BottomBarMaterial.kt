@@ -33,16 +33,18 @@ import me.weishu.kernelsu.ui.LocalMainPagerState
 @Composable
 fun BottomBarMaterial(navigationBadge: NavigationBadgeState) {
     val fullFeatured = Natives.isFullFeatured()
-    if (!fullFeatured) return
 
     val mainPagerState = LocalMainPagerState.current
 
-    val items = listOf(
+    // Limited mode only exposes Home (page 0) and Settings (page 1 there).
+    val allItems = listOf(
         Triple(R.string.home, Icons.Filled.Home, Icons.Outlined.Home),
         Triple(R.string.superuser, Icons.Filled.Shield, Icons.Outlined.Shield),
         Triple(R.string.module, Icons.Filled.Extension, Icons.Outlined.Extension),
         Triple(R.string.settings, Icons.Filled.Settings, Icons.Outlined.Settings)
     )
+    val pages = if (fullFeatured) listOf(0, 1, 2, 3) else listOf(0, 3)
+    val items = pages.map { allItems[it] }
 
     ShortNavigationBar(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -50,20 +52,21 @@ fun BottomBarMaterial(navigationBadge: NavigationBadgeState) {
             WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
         )
     ) {
-        items.forEachIndexed { index, (label, selectedIcon, unselectedIcon) ->
-            val selected = mainPagerState.selectedPage == index
+        items.forEachIndexed { itemIndex, (label, selectedIcon, unselectedIcon) ->
+            val page = if (fullFeatured) pages[itemIndex] else itemIndex
+            val selected = mainPagerState.selectedPage == page
             ShortNavigationBarItem(
                 selected = selected,
                 onClick = {
                     if (!selected) {
-                        mainPagerState.animateToPage(index)
+                        mainPagerState.animateToPage(page)
                     }
                 },
                 icon = {
                     NavigationIconWithBadge(
                         icon = if (selected) selectedIcon else unselectedIcon,
                         contentDescription = stringResource(label),
-                        badge = badgeFor(index, navigationBadge),
+                        badge = badgeFor(pages[itemIndex], navigationBadge),
                     )
                 },
                 label = {

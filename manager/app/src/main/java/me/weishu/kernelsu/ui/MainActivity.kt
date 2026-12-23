@@ -352,12 +352,12 @@ fun MainScreen(
     val useNavigationRail = useNavigationRail(enableFloatingBottomBar)
     val uiMode = LocalUiMode.current
     val isFullFeatured = Natives.isFullFeatured()
-    val glassRailState = if (useNavigationRail && uiMode == UiMode.Miuix && isFullFeatured) {
+    val glassRailState = if (useNavigationRail && uiMode == UiMode.Miuix) {
         rememberMiuixNavigationRailState()
     } else {
         null
     }
-    val materialRailState = if (useNavigationRail && uiMode == UiMode.Material && isFullFeatured) {
+    val materialRailState = if (useNavigationRail && uiMode == UiMode.Material) {
         rememberMaterialNavigationRailState()
     } else {
         null
@@ -369,9 +369,12 @@ fun MainScreen(
             else -> null
         }
     }
+    // Limited mode (not installed, UAPI mismatch, or root unavailable) keeps
+    // Home and Settings reachable instead of hiding all navigation: page 0 is
+    // Home and page 1 is Settings, so diagnostics stay available.
     val pagerState = rememberPagerState(
-        initialPage = if (isFullFeatured) initialPage else 0,
-        pageCount = { if (isFullFeatured) MainPagerConfig.PAGE_COUNT else 1 },
+        initialPage = if (isFullFeatured) initialPage else if (initialPage == 3) 1 else 0,
+        pageCount = { if (isFullFeatured) MainPagerConfig.PAGE_COUNT else 2 },
     )
     val mainPagerState = rememberMainPagerState(
         pagerState = pagerState,
@@ -438,7 +441,9 @@ fun MainScreen(
 
     val settledPage = mainPagerState.pagerState.settledPage
     LaunchedEffect(settledPage) {
-        onPageChanged(settledPage)
+        // Report the full-featured page index so the persisted selection is
+        // not clobbered by the limited-mode mapping (Settings is page 1 there).
+        onPageChanged(if (!isFullFeatured && settledPage == 1) 3 else settledPage)
     }
 
     val currentPage = mainPagerState.pagerState.currentPage
@@ -465,13 +470,13 @@ fun MainScreen(
                             pagerState = mainPagerState.pagerState,
                             flingBehavior = pagerFlingBehavior,
                             mode = pagerMode,
-                            enabled = isFullFeatured,
+                            enabled = true,
                         )
                         .then(if (enableFloatingBottomBar && isRuntimeShaderSupported()) Modifier.layerBackdrop(backdrop) else Modifier),
                     state = mainPagerState.pagerState,
                     beyondViewportPageCount = if (contentReady) 3 else 0,
                     overscrollEffect = null,
-                    userScrollEnabled = isFullFeatured && !interceptPagerGestures,
+                    userScrollEnabled = !interceptPagerGestures,
                     pageNestedScrollConnection = if (interceptPagerGestures) {
                         PagerGestureNestedScrollConnection
                     } else {
@@ -484,11 +489,12 @@ fun MainScreen(
                 ) { page ->
                     val isCurrentPage = page == settledPage
                     MainPagerPage(page, uiMode, railAnimating) {
-                        when (page) {
-                            0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
-                            1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
-                            2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage, moduleViewModel)
-                            3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        when {
+                            page == 0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
+                            !isFullFeatured -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                            page == 1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
+                            page == 2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage, moduleViewModel)
+                            page == 3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
                         }
                     }
                 }

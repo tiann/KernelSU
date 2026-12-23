@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -129,6 +127,17 @@ fun HomePagerMaterial(
             if (state.showRootWarning) {
                 WarningCard(stringResource(id = R.string.grant_root_failed))
             }
+            if (state.ksuVersion != null && !(state.isManager && state.kernelUAPIVersion == Natives.managerUAPIVersion && state.isRootAvailable)) {
+                WarningCard(
+                    stringResource(
+                        id = R.string.home_limited_mode,
+                        if (state.isManager) "yes" else "no",
+                        if (state.isRootAvailable) "yes" else "no",
+                        state.kernelUAPIVersion,
+                        Natives.managerUAPIVersion
+                    )
+                )
+            }
             StatusCard(
                 state = state,
                 actions = actions,
@@ -137,8 +146,7 @@ fun HomePagerMaterial(
             SupportLinks(onOpenUrl = actions.onOpenUrl)
             Spacer(
                 Modifier.height(
-                    bottomInnerPadding + if (!Natives.isFullFeatured())
-                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+                    bottomInnerPadding
                 )
             )
         }
