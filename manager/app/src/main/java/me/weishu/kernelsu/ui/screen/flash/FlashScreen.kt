@@ -91,7 +91,7 @@ fun FlashScreen(
     )
     val actions = FlashScreenActions(
         onBack = dropUnlessResumed { if (backEnabled) navigator.pop() },
-        onSaveLog = saveLog(logContent, scope) { showMessage(it) },
+        onSaveLog = saveLog(context, logContent, scope) { showMessage(it) },
         onReboot = {
             actionInProgress = true
             scope.launch {
