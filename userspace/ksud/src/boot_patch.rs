@@ -106,7 +106,12 @@ mod android {
     }
 
     pub fn get_current_kmi() -> Result<String> {
-        parse_kmi_from_uname().or_else(|_| parse_kmi_from_modules())
+        let mut kmi = parse_kmi_from_uname().or_else(|_| parse_kmi_from_modules())?;
+        // arm64 only: x86_64 "16K" images emulate it for userspace on a 4K kernel.
+        if cfg!(target_arch = "aarch64") && rustix::param::page_size() == 16384 {
+            kmi.push_str(super::KMI_16K_SUFFIX);
+        }
+        Ok(kmi)
     }
 
     fn calculate_sha1(file_path: impl AsRef<Path>) -> Result<String> {
@@ -358,6 +363,16 @@ pub fn format_kmi(android_version: &str, kernel_version: &str, generation: Optio
     }
 }
 
+/// Modules for 16K page kernels are named `<kmi>-16k`: the page size is not part
+/// of the KMI, but a module only works on kernels with the one it was built for.
+const KMI_16K_SUFFIX: &str = "-16k";
+
+/// Reads the page size from the arm64 Image header (`flags` bits 1-2, 2 = 16K).
+fn is_16k_image(kernel: &[u8]) -> bool {
+    kernel.get(56..60) == Some(b"ARM\x64") && (kernel[24] >> 1) & 3 == 2
+}
+
+/// `buffer` is a decompressed kernel image.
 pub fn parse_kmi(buffer: &[u8]) -> Result<String> {
     let re = Regex::new(r"(\d+\.\d+)(?:\S+)?(android\d+)(?:-(\d+))?")
         .context("Failed to compile regex")?;
@@ -390,15 +405,40 @@ pub fn parse_kmi(buffer: &[u8]) -> Result<String> {
                 None
             }
         })
+        .map(|mut kmi| {
+            if is_16k_image(buffer) {
+                kmi.push_str(KMI_16K_SUFFIX);
+            }
+            kmi
+        })
         .ok_or_else(|| {
             println!("- Failed to get KMI version");
             anyhow!("Try to choose LKM manually")
         })
 }
 
-fn parse_kmi_from_kernel(kernel: &Path) -> Result<String> {
+/// Reads a kernel file, decompressed if needed (Image.gz, Image.lz4, ...).
+fn read_kernel(kernel: &Path) -> Result<Vec<u8>> {
     let data = std::fs::read(kernel).context("Failed to read kernel file")?;
-    parse_kmi(&data)
+    // android_bootimg panics on this format
+    ensure!(
+        !data.starts_with(b"\x89LZO"),
+        "LZO compressed kernel files are not supported"
+    );
+    // Reuse android_bootimg's block decoder
+    let raw = BootImage::parse_raw_ramdisk(&data)?;
+    let Some(block) = raw.get_blocks().get_ramdisk() else {
+        return Ok(data);
+    };
+    let mut decompressed = Vec::new();
+    block
+        .dump(&mut decompressed, false)
+        .context("Failed to decompress kernel file")?;
+    Ok(decompressed)
+}
+
+fn parse_kmi_from_kernel(kernel: &Path) -> Result<String> {
+    parse_kmi(&read_kernel(kernel)?)
 }
 
 fn parse_kmi_from_boot(image: &Path) -> Result<String> {
@@ -727,6 +767,29 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
                         "/dev/block/by-name/boot{slot_suffix}"
                     )));
                 }
+                if let Some(kernel_path) = &kernel {
+                    println!(
+                        "- Trying to auto detect KMI version for {}",
+                        kernel_path.display()
+                    );
+                    match parse_kmi_from_kernel(kernel_path) {
+                        Ok(value) => return Ok(value),
+                        Err(e) => println!("- {e}"),
+                    }
+                }
+                if !ramdisk && let Some(image_path) = &image {
+                    println!(
+                        "- Trying to auto detect KMI version for {}",
+                        image_path.display()
+                    );
+                    match parse_kmi_from_boot(image_path) {
+                        Ok(value) => return Ok(value),
+                        #[cfg(target_os = "android")]
+                        Err(e) => println!("- {e}"),
+                        #[cfg(not(target_os = "android"))]
+                        Err(e) => return Err(e),
+                    }
+                }
                 #[cfg(target_os = "android")]
                 match get_current_kmi() {
                     Ok(value) => {
@@ -736,23 +799,10 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
                         println!("- {e}");
                     }
                 }
-                Ok(if ramdisk {
+                if ramdisk {
                     bail!("please specify kmi manually")
-                } else if let Some(image_path) = &image {
-                    println!(
-                        "- Trying to auto detect KMI version for {}",
-                        image_path.display()
-                    );
-                    parse_kmi_from_boot(image_path)?
-                } else if let Some(kernel_path) = &kernel {
-                    println!(
-                        "- Trying to auto detect KMI version for {}",
-                        kernel_path.display()
-                    );
-                    parse_kmi_from_kernel(kernel_path)?
-                } else {
-                    String::new()
-                })
+                }
+                Ok(String::new())
             },
             Ok,
         )?;
@@ -797,28 +847,38 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
 
         if let Some(kernel_path) = kernel {
             println!("- Adding Kernel");
-            let kernel_data = map_file(&kernel_path)?;
+            let kernel_data = read_kernel(&kernel_path)?;
             patcher.replace_kernel(Box::new(Cursor::new(kernel_data)), false);
         }
 
+        // ksuinit loads this one instead if the kernel uses 16K pages
+        let mut kernelsu_16k_ko = None;
         let kernelsu_ko: Box<dyn AsRef<[u8]>> = if no_install {
             Box::new(Vec::<u8>::new())
         } else if let Some(kmod_path) = kmod {
             Box::new(map_file(&kmod_path)?)
         } else {
+            println!("- KMI: {kmi}");
             #[cfg(target_os = "android")]
-            {
-                println!("- KMI: {kmi}");
-                let name = format!("{kmi}_kernelsu.ko");
-                assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?
-            }
+            let dir = "";
             #[cfg(not(target_os = "android"))]
-            {
-                println!("- KMI: {kmi}");
+            let dir = {
                 println!("- Arch: {arch}");
-                let name = format!("{arch}/{kmi}_kernelsu.ko");
-                assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?
-            }
+                format!("{arch}/")
+            };
+            let load = |kmi: &str| {
+                let name = format!("{dir}{kmi}_kernelsu.ko");
+                assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))
+            };
+            let base_kmi = kmi.strip_suffix(KMI_16K_SUFFIX);
+            let ko_16k = load(&format!("{}{KMI_16K_SUFFIX}", base_kmi.unwrap_or(&kmi)));
+            // Only required if the kernel is known to need it
+            kernelsu_16k_ko = if base_kmi.is_some() {
+                Some(ko_16k?)
+            } else {
+                ko_16k.ok()
+            };
+            load(base_kmi.unwrap_or(&kmi))?
         };
 
         let ksu_init: Box<dyn AsRef<[u8]>> = if no_install {
@@ -859,6 +919,12 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
 
             cpio.add("init", CpioEntry::regular(0o755, ksu_init))?;
             cpio.add("kernelsu.ko", CpioEntry::regular(0o755, kernelsu_ko))?;
+            if let Some(ko) = kernelsu_16k_ko {
+                println!("- Adding LKM for 16K page size");
+                cpio.add("kernelsu-16k.ko", CpioEntry::regular(0o755, ko))?;
+            } else {
+                cpio.rm("kernelsu-16k.ko", false);
+            }
 
             #[cfg(target_os = "android")]
             if (backup || (!is_kernelsu_patched && flash))
@@ -1148,6 +1214,7 @@ fn rebuild_without_ksu(
 ) -> Result<Vec<u8>> {
     println!("- Removing KernelSU from boot image");
     cpio.rm("kernelsu.ko", false);
+    cpio.rm("kernelsu-16k.ko", false);
     if cpio.exists("init.real") {
         cpio.mv("init.real", "init")?;
     }
@@ -1302,5 +1369,51 @@ mod tests {
         assert_eq!(parse_kmi(banner).unwrap(), "android17-6.18-kg6");
         let banner = b"\0Linux version 6.6.50-android15-8-gabcdef012345 (build-user@build-host)\0";
         assert_eq!(parse_kmi(banner).unwrap(), "android15-6.6");
+    }
+
+    #[test]
+    fn page_size_parsed_from_arm64_image_header() {
+        let image = |flags: u8, banner: &[u8]| {
+            let mut image = vec![0u8; 64];
+            image[24] = flags;
+            image[56..60].copy_from_slice(b"ARM\x64");
+            image.extend_from_slice(banner);
+            image
+        };
+        let b612 = b"Linux version 6.12.92-android16-6-gabcdef012345 (b@h)\0";
+        assert_eq!(parse_kmi(&image(0b1010, b612)).unwrap(), "android16-6.12");
+        assert_eq!(
+            parse_kmi(&image(0b1100, b612)).unwrap(),
+            "android16-6.12-16k"
+        );
+        assert_eq!(parse_kmi(&image(0b1110, b612)).unwrap(), "android16-6.12");
+
+        let b618 = b"Linux version 6.18.32-android17-5-gabcdef012345 (b@h)\0";
+        assert_eq!(
+            parse_kmi(&image(0b1100, b618)).unwrap(),
+            "android17-6.18-kg5-16k"
+        );
+    }
+
+    #[test]
+    fn parse_kmi_from_compressed_kernel_file() {
+        let mut raw = vec![0u8; 64];
+        raw[24] = 0b1100;
+        raw[56..60].copy_from_slice(b"ARM\x64");
+        raw.extend_from_slice(b"Linux version 6.12.92-android16-6-gabcdef012345 (b@h)\0");
+
+        // Legacy LZ4 frame with one literal-only block.
+        let mut block = vec![0xf0, u8::try_from(raw.len() - 15).unwrap()];
+        block.extend_from_slice(&raw);
+        let mut lz4 = vec![0x02, 0x21, 0x4c, 0x18];
+        lz4.extend_from_slice(&u32::try_from(block.len()).unwrap().to_le_bytes());
+        lz4.extend_from_slice(&block);
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(tmp.path(), &lz4).unwrap();
+        assert_eq!(
+            super::parse_kmi_from_kernel(tmp.path()).unwrap(),
+            "android16-6.12-16k"
+        );
     }
 }
