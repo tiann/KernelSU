@@ -417,14 +417,19 @@ pub fn parse_kmi(buffer: &[u8]) -> Result<String> {
         })
 }
 
+/// `android_bootimg` panics when it decompresses this format.
+fn ensure_not_lzo(kernel: &[u8]) -> Result<()> {
+    ensure!(
+        !kernel.starts_with(b"\x89LZO"),
+        "LZO compressed kernels are not supported"
+    );
+    Ok(())
+}
+
 /// Reads a kernel file, decompressed if needed (Image.gz, Image.lz4, ...).
 fn read_kernel(kernel: &Path) -> Result<Vec<u8>> {
     let data = std::fs::read(kernel).context("Failed to read kernel file")?;
-    // android_bootimg panics on this format
-    ensure!(
-        !data.starts_with(b"\x89LZO"),
-        "LZO compressed kernel files are not supported"
-    );
+    ensure_not_lzo(&data)?;
     // Reuse android_bootimg's block decoder
     let raw = BootImage::parse_raw_ramdisk(&data)?;
     let Some(block) = raw.get_blocks().get_ramdisk() else {
@@ -445,6 +450,7 @@ fn parse_kmi_from_boot(image: &Path) -> Result<String> {
     let data = map_file(image)?;
     let boot = BootImage::parse(&data)?;
     if let Some(kernel) = boot.get_blocks().get_kernel() {
+        ensure_not_lzo(kernel.get_data())?;
         let mut output = Vec::<u8>::new();
         kernel.dump(&mut output, false)?;
         parse_kmi(&output)
@@ -1393,6 +1399,22 @@ mod tests {
             parse_kmi(&image(0b1100, b618)).unwrap(),
             "android17-6.18-kg5-16k"
         );
+    }
+
+    #[test]
+    fn lzo_kernel_in_boot_image_is_an_error() {
+        // Boot image v4: header page, then the kernel.
+        let kernel = b"\x89LZO\0\r\n\x1a\n";
+        let mut boot = vec![0u8; 8192];
+        boot[..8].copy_from_slice(b"ANDROID!");
+        boot[8] = u8::try_from(kernel.len()).unwrap();
+        boot[40] = 4;
+        boot[4096..4096 + kernel.len()].copy_from_slice(kernel);
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(tmp.path(), &boot).unwrap();
+        let error = super::parse_kmi_from_boot(tmp.path()).unwrap_err();
+        assert!(error.to_string().contains("LZO"), "{error}");
     }
 
     #[test]
