@@ -34,8 +34,9 @@
 
 #ifdef CONFIG_ARM64
 #include <asm/sysreg.h>
-// TCR_EL1.TG1, the granule of kernel addresses
+// TCR_EL1.TG1 and TCR_EL1.T1SZ, the granule and size of kernel addresses
 #define KSU_TCR_TG1(tcr) (((tcr) >> 30) & 3)
+#define KSU_TCR_T1SZ(tcr) (((tcr) >> 16) & 0x3f)
 #define KSU_EXPECTED_TG1 (PAGE_SIZE == SZ_16K ? 1 : PAGE_SIZE == SZ_4K ? 2 : 3)
 #endif
 
@@ -122,10 +123,13 @@ int __init kernelsu_init(void)
 #endif
 
 #ifdef CONFIG_ARM64
-    // vermagic has no page size and ksuinit overrides it anyway. With the wrong
-    // one page table walks fail, leaving half installed hooks that panic init.
-    if (KSU_TCR_TG1(read_sysreg(tcr_el1)) != KSU_EXPECTED_TG1) {
-        pr_alert("built for %lu byte pages, but the kernel uses another page size, abort!\n", PAGE_SIZE);
+    // vermagic covers neither and ksuinit overrides it anyway. On a mismatch,
+    // page table walks fail and leave half installed hooks that panic init.
+    // Above 48 bits the size also depends on the CPU.
+    unsigned long tcr = read_sysreg(tcr_el1);
+    if (KSU_TCR_TG1(tcr) != KSU_EXPECTED_TG1 || (VA_BITS <= 48 && KSU_TCR_T1SZ(tcr) != 64 - VA_BITS)) {
+        pr_alert("built for %lu byte pages and %d bit addresses, but the kernel (tcr 0x%lx) is not, abort!\n",
+                 PAGE_SIZE, VA_BITS, tcr);
         return -EINVAL;
     }
 #endif
