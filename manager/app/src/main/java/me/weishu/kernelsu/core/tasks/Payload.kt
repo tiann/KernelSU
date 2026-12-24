@@ -115,9 +115,39 @@ class Payload(private val channel: DataSourceChannel) {
                 minOf(operation.dataLength, KMI_PROBE_LIMIT),
             ) ?: return null
             val chunk = decodeChunk(data, operation.getType()) ?: continue
-            BootKernelVersion.scanKmi(chunk)?.let { return it }
+            BootKernelVersion.scanKmi(chunk)?.let { kmi ->
+                val suffix = kernelPageSizeSuffix(partition, ranges, headerChunk, kernelOffset)
+                    ?: return null
+                return kmi + suffix
+            }
         }
         return null
+    }
+
+    private fun kernelPageSizeSuffix(
+        partition: PartitionUpdate,
+        ranges: List<Pair<Long, Long>>,
+        headerChunk: ByteArray,
+        kernelOffset: Int,
+    ): String? {
+        if (headerChunk.size >= kernelOffset + 256) {
+            return BootKernelVersion.pageSizeSuffix(headerChunk, kernelOffset)
+        }
+        val offset = kernelOffset.toLong()
+        val opIndex = ranges.indexOfFirst { it.first <= offset && offset < it.second }
+        if (opIndex < 0) return null
+        val op = partition.operationsList[opIndex]
+        val type = op.getType()
+        if (op.dataLength <= 0 || type !in KMI_OPERATION_TYPES) return null
+        val limit = if (type == InstallOperation.Type.REPLACE_BZ) KMI_PROBE_LIMIT else HEADER_PROBE_LIMIT
+        val data = channel.readFully(
+            dataBase + op.dataOffset,
+            minOf(op.dataLength, limit),
+        ) ?: return null
+        val chunk = decodeChunk(data, type) ?: return null
+        val relOffset = (offset - ranges[opIndex].first).toInt()
+        if (chunk.size < relOffset + 64) return null
+        return BootKernelVersion.pageSizeSuffix(chunk, relOffset)
     }
 
     private fun walkKernelPrefix(
