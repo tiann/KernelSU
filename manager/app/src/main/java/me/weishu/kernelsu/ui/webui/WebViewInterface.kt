@@ -49,6 +49,13 @@ class WebViewInterface(private val state: WebUIState) {
     private val webView get() = state.webView
     private val modDir get() = state.modDir
 
+    // loadUrl("javascript:...") is subject to Chromium's URL length limit and URL-decodes the payload.
+    private fun evaluateJavascript(script: String) {
+        webView?.post {
+            webView?.evaluateJavascript(script, null)
+        }
+    }
+
     @JavascriptInterface
     fun exec(cmd: String): String {
         return withNewRootShell(true) { ShellUtils.fastCmd(this, cmd) }
@@ -91,14 +98,12 @@ class WebViewInterface(private val state: WebUIState) {
         val stderr = result.err.joinToString(separator = "\n")
 
         val jsCode =
-            "javascript: (function() { try { ${callbackFunc}(${result.code}, ${
+            "(function() { try { ${callbackFunc}(${result.code}, ${
                 JSONObject.quote(
                     stdout
                 )
             }, ${JSONObject.quote(stderr)}); } catch(e) { console.error(e); } })();"
-        webView?.post {
-            webView?.loadUrl(jsCode)
-        }
+        evaluateJavascript(jsCode)
     }
 
     @JavascriptInterface
@@ -121,14 +126,12 @@ class WebViewInterface(private val state: WebUIState) {
 
         val emitData = fun(name: String, data: String) {
             val jsCode =
-                "javascript: (function() { try { ${callbackFunc}.${name}.emit('data', ${
+                "(function() { try { ${callbackFunc}.${name}.emit('data', ${
                     JSONObject.quote(
                         data
                     )
                 }); } catch(e) { console.error('emitData', e); } })();"
-            webView?.post {
-                webView?.loadUrl(jsCode)
-            }
+            evaluateJavascript(jsCode)
         }
 
         val stdout = object : CallbackList<String>(UiThreadHandler::runAndWait) {
@@ -150,23 +153,19 @@ class WebViewInterface(private val state: WebUIState) {
 
         completableFuture.thenAccept { result ->
             val emitExitCode =
-                $$"javascript: (function() { try { $${callbackFunc}.emit('exit', $${result.code}); } catch(e) { console.error(`emitExit error: ${e}`); } })();"
-            webView?.post {
-                webView?.loadUrl(emitExitCode)
-            }
+                $$"(function() { try { $${callbackFunc}.emit('exit', $${result.code}); } catch(e) { console.error(`emitExit error: ${e}`); } })();"
+            evaluateJavascript(emitExitCode)
 
             if (result.code != 0) {
                 val emitErrCode =
-                    "javascript: (function() { try { var err = new Error(); err.exitCode = ${result.code}; err.message = ${
+                    "(function() { try { var err = new Error(); err.exitCode = ${result.code}; err.message = ${
                         JSONObject.quote(
                             result.err.joinToString(
                                 "\n"
                             )
                         )
                     };${callbackFunc}.emit('error', err); } catch(e) { console.error('emitErr', e); } })();"
-                webView?.post {
-                    webView?.loadUrl(emitErrCode)
-                }
+                evaluateJavascript(emitErrCode)
             }
         }.whenComplete { _, _ ->
             try {
