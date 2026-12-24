@@ -93,6 +93,12 @@ endif
 
 ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
 
+# android17-6.18 sources disable ARM64_BTI_KERNEL for clang >= 21, but released
+# kernels of the same KMI enforce BTI. The landing pads are nops elsewhere.
+ifeq ($(CONFIG_ARM64_PTR_AUTH_KERNEL)$(CONFIG_CC_HAS_BRANCH_PROT_PAC_RET_BTI),yy)
+ccflags-y += -mbranch-protection=pac-ret+bti
+endif
+
 # preinit runner: a static nolibc binary embedded into kernelsu, see preinit/.
 # It is built against the installed UAPI headers of the target kernel
 # (CONFIG_HEADERS_INSTALL, enabled by gki_defconfig).
