@@ -5,16 +5,19 @@ import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.apache.commons.io.IOUtils
+import org.apache.commons.io.input.BoundedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.StandardOpenOption
+import java.util.Enumeration
 import java.util.zip.GZIPInputStream
 
 /**
@@ -60,23 +63,13 @@ object BootKernelVersion {
     /**
      * Mirrors ksud's is_16k_image: "-16k" if the arm64 Image at [offset] uses 16K
      * pages (header flags bits 1-2 == 2), which needs its own module build.
-     * The banner can be readable inside LZ4 data, so the image may be compressed.
+     * The banner can be readable inside compressed data, so the image may be compressed.
      */
     fun pageSizeSuffix(image: ByteArray, offset: Int): String {
         if (offset >= image.size) return ""
         val header = ByteArray(64)
         try {
-            val raw = ByteArrayInputStream(image, offset, image.size - offset)
-            val stream = when {
-                startsWithAt(image, offset, lz4LegacyMagic) -> {
-                    raw.skip(8) // magic and block size
-                    BlockLZ4CompressorInputStream(raw)
-                }
-
-                startsWithAt(image, offset, lz4FrameMagic) -> FramedLZ4CompressorInputStream(raw)
-                else -> raw
-            }
-            IOUtils.read(stream, header)
+            IOUtils.read(openKernel(image, offset), header)
         } catch (_: Exception) {
             return ""
         }
@@ -249,22 +242,41 @@ object BootKernelVersion {
 
     private fun decompressPartial(data: ByteArray): ByteArray? {
         return try {
-            val stream = when {
-                startsWith(data, gzipMagic) -> GZIPInputStream(ByteArrayInputStream(data))
-                startsWith(data, xzMagic) -> XZCompressorInputStream(ByteArrayInputStream(data))
-                startsWith(data, lz4FrameMagic) -> FramedLZ4CompressorInputStream(ByteArrayInputStream(data))
-                startsWith(data, lz4LegacyMagic) -> {
-                    val raw = ByteArrayInputStream(data)
-                    raw.skip(8)
-                    BlockLZ4CompressorInputStream(raw)
-                }
-
-                else -> return null
-            }
-            stream.use { decompressPrefix(it) }
+            if (!isCompressedKernel(data, 0)) return null
+            openKernel(data, 0).use { decompressPrefix(it) }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Opens the kernel image at [offset], decompressing it if needed. */
+    private fun openKernel(data: ByteArray, offset: Int): InputStream {
+        val raw = ByteArrayInputStream(data, offset, data.size - offset)
+        return when {
+            startsWithAt(data, offset, gzipMagic) -> GZIPInputStream(raw)
+            startsWithAt(data, offset, xzMagic) -> XZCompressorInputStream(raw)
+            startsWithAt(data, offset, lz4FrameMagic) -> FramedLZ4CompressorInputStream(raw)
+            startsWithAt(data, offset, lz4LegacyMagic) -> openLegacyLz4(raw)
+            else -> raw
+        }
+    }
+
+    /** Legacy LZ4: a magic, then independent blocks that are prefixed with their size. */
+    private fun openLegacyLz4(raw: InputStream): InputStream {
+        raw.skip(4)
+        val blocks = generateSequence {
+            val size = ByteArray(4)
+            if (IOUtils.read(raw, size) < size.size) return@generateSequence null
+            val block = BoundedInputStream.builder()
+                .setInputStream(raw)
+                .setMaxCount(size.u32le(0))
+                .get()
+            BlockLZ4CompressorInputStream(block)
+        }.iterator()
+        return SequenceInputStream(object : Enumeration<InputStream> {
+            override fun hasMoreElements() = blocks.hasNext()
+            override fun nextElement() = blocks.next()
+        })
     }
 
     private fun decompressPrefix(input: InputStream): ByteArray? {
