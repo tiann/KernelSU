@@ -70,7 +70,8 @@ static DEFINE_HASHTABLE(allow_list, ALLOW_LIST_BITS);
 static u16 allow_list_count = 0;
 
 #define KERNEL_SU_ALLOWLIST_NAME ".allowlist"
-#define KERNEL_SU_ALLOWLIST "/data/adb/ksu/" KERNEL_SU_ALLOWLIST_NAME
+#define KERNEL_SU_ALLOWLIST_DIR "/data/adb/ksu"
+#define KERNEL_SU_ALLOWLIST KERNEL_SU_ALLOWLIST_DIR "/" KERNEL_SU_ALLOWLIST_NAME
 #define KERNEL_SU_ALLOWLIST_TMP KERNEL_SU_ALLOWLIST ".tmp"
 
 void ksu_persistent_allow_list(void);
@@ -581,6 +582,20 @@ out_dput_dir:
     return ret;
 }
 
+// Without this, a crash can bring the old file back after a successful rename
+static int sync_allow_list_dir(void)
+{
+    struct file *dir = filp_open(KERNEL_SU_ALLOWLIST_DIR, O_RDONLY | O_DIRECTORY, 0);
+    int ret;
+
+    if (IS_ERR(dir))
+        return PTR_ERR(dir);
+
+    ret = vfs_fsync(dir, 0);
+    filp_close(dir, 0);
+    return ret;
+}
+
 // TODO: move to kernel thread or work queue
 static void do_persistent_allow_list(struct callback_head *_cb)
 {
@@ -598,8 +613,14 @@ static void do_persistent_allow_list(struct callback_head *_cb)
     if (!ret)
         ret = replace_allow_list(fp);
     filp_close(fp, 0);
-    if (ret)
+    if (ret) {
         pr_err("save_allow_list failed, keep the old file: %d\n", ret);
+        goto out;
+    }
+
+    ret = sync_allow_list_dir();
+    if (ret)
+        pr_err("save_allow_list sync dir failed: %d\n", ret);
 out:
     revert_creds(saved);
     kfree(_cb);
