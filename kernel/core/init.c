@@ -4,6 +4,7 @@
 #include <linux/module.h>
 #include <linux/rcupdate.h>
 #include <linux/sched.h>
+#include <linux/sizes.h>
 #include <linux/workqueue.h>
 #include <linux/moduleparam.h>
 
@@ -30,6 +31,13 @@
 #include "feature/shell_su_adb_only.h"
 #include "infra/symbol_resolver.h"
 #include "preinit/preinit.h"
+
+#ifdef CONFIG_ARM64
+#include <asm/sysreg.h>
+// TCR_EL1.TG1, the granule of kernel addresses
+#define KSU_TCR_TG1(tcr) (((tcr) >> 30) & 3)
+#define KSU_EXPECTED_TG1 (PAGE_SIZE == SZ_16K ? 1 : PAGE_SIZE == SZ_4K ? 2 : 3)
+#endif
 
 #if defined(__x86_64__) && !defined(CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER)
 #include <asm/cpufeature.h>
@@ -110,6 +118,15 @@ int __init kernelsu_init(void)
         pr_alert("**     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE    **");
         pr_alert("*************************************************************");
         return -ENOSYS;
+    }
+#endif
+
+#ifdef CONFIG_ARM64
+    // vermagic has no page size and ksuinit overrides it anyway. With the wrong
+    // one page table walks fail, leaving half installed hooks that panic init.
+    if (KSU_TCR_TG1(read_sysreg(tcr_el1)) != KSU_EXPECTED_TG1) {
+        pr_alert("built for %lu byte pages, but the kernel uses another page size, abort!\n", PAGE_SIZE);
+        return -EINVAL;
     }
 #endif
 
