@@ -56,7 +56,33 @@ kernelsu-objs += supercall/supercall.o
 
 kernelsu-objs += feature/adb_root.o
 
+KSU_SE_QI_MODE ?= auto
+ifeq ($(KSU_SE_QI_MODE),auto)
+KSU_SE_QI_MODE := none
+ifeq ($(CONFIG_ARM64),y)
+ifeq ($(shell [ $(VERSION) -gt 6 ] || { [ $(VERSION) -eq 6 ] && [ $(PATCHLEVEL) -ge 6 ]; } && echo 1 || echo 0),1)
+KSU_SE_QI_MODE := inline
+else ifeq ($(CONFIG_KPROBES),y)
+ifeq ($(shell [ $(VERSION) -gt 5 ] || { [ $(VERSION) -eq 5 ] && [ $(PATCHLEVEL) -ge 10 ]; } && echo 1 || echo 0),1)
+KSU_SE_QI_MODE := kprobe
+endif
+endif
+endif
+endif
+$(info -- KernelSU se_qi mode: $(KSU_SE_QI_MODE))
+ifeq ($(KSU_SE_QI_MODE),inline)
+kernelsu-objs += feature/se_qi/qi_patch.o
+kernelsu-objs += feature/se_qi/qi_decision.o
+kernelsu-objs += feature/se_qi/qi_core.o
+ccflags-y += -DCONFIG_KSU_SE_QI=1 -DCONFIG_KSU_SE_QI_INLINE=1
+else ifeq ($(KSU_SE_QI_MODE),kprobe)
+kernelsu-objs += feature/se_qi/qi_patch.o
+kernelsu-objs += feature/se_qi/qi_decision.o
+kernelsu-objs += feature/se_qi/qi_core.o
+ccflags-y += -DCONFIG_KSU_SE_QI=1 -DCONFIG_KSU_SE_QI_KPROBE=1
+else
 kernelsu-objs += feature/selinux_hide.o
+endif
 kernelsu-objs += feature/shell_su_adb_only.o
 
 ifdef KBUILD_EXTMOD
