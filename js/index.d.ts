@@ -37,6 +37,10 @@ declare function fullScreen(isFullScreen: boolean);
 
 declare function enableEdgeToEdge(enable: boolean);
 
+type SystemBarTheme = 'light' | 'dark' | 'auto';
+
+declare function setSystemBarTheme(theme?: SystemBarTheme): void;
+
 declare function toast(message: string);
 
 declare function moduleInfo(): string;
@@ -179,11 +183,14 @@ interface KsuIO {
 
 declare const io: KsuIO;
 
+export type { SystemBarTheme };
+
 export {
     exec,
     spawn,
     fullScreen,
     enableEdgeToEdge,
+    setSystemBarTheme,
     toast,
     moduleInfo,
     listPackages,
