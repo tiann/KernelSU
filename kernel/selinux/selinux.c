@@ -1,4 +1,5 @@
 #include "selinux.h"
+#include "feature/se_qi.h"
 #include "linux/cred.h"
 #include "linux/sched.h"
 #include "objsec.h"
@@ -38,6 +39,7 @@ static int transive_to_domain(const char *domain, struct cred *cred, bool clear_
         pr_err("tsec == NULL!\n");
         return -1;
     }
+    domain = ksu_qi_map_domain(domain);
     error = security_secctx_to_secid(domain, strlen(domain), &sid);
     if (error) {
         pr_info("security_secctx_to_secid %s -> sid: %d, error: %d\n", domain, sid, error);
@@ -119,7 +121,10 @@ void cache_sid(void)
 {
     int err;
 
-    err = security_secctx_to_secid(KERNEL_SU_CONTEXT, strlen(KERNEL_SU_CONTEXT), &cached_su_sid);
+    {
+        const char *su_ctx = ksu_qi_map_domain(KERNEL_SU_CONTEXT);
+        err = security_secctx_to_secid(su_ctx, strlen(su_ctx), &cached_su_sid);
+    }
     if (err) {
         pr_warn("Failed to cache kernel su domain SID: %d\n", err);
         cached_su_sid = 0;
@@ -151,7 +156,11 @@ void cache_sid(void)
         pr_info("Cached adbd SID: %u\n", cached_adbd_sid);
     }
 
-    err = security_secctx_to_secid(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT), &ksu_file_sid);
+    if (ksu_qi_active()) {
+        err = ksu_qi_ctx_to_sid_force(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT), &ksu_file_sid);
+    } else {
+        err = security_secctx_to_secid(KSU_FILE_CONTEXT, strlen(KSU_FILE_CONTEXT), &ksu_file_sid);
+    }
     if (err) {
         pr_warn("Failed to cache ksu_file SID: %d\n", err);
         ksu_file_sid = 0;
@@ -196,7 +205,7 @@ static bool is_sid_match(const struct cred *cred, u32 cached_sid, const char *fa
 
 bool is_task_ksu_domain(const struct cred *cred)
 {
-    return is_sid_match(cred, cached_su_sid, KERNEL_SU_CONTEXT);
+    return is_sid_match(cred, cached_su_sid, ksu_qi_map_domain(KERNEL_SU_CONTEXT));
 }
 
 bool is_ksu_domain(void)
