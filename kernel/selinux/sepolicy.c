@@ -6,7 +6,10 @@
 #include "ss/services.h"
 #include <linux/gfp.h>
 #include <linux/printk.h>
+#include <linux/rcupdate.h>
+#include <linux/seqlock.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/version.h>
 #include <linux/vmalloc.h>
 
@@ -53,9 +56,14 @@ static void add_typeattribute_raw(struct policydb *db, struct type_datum *type, 
 
 static bool add_typeattribute(struct policydb *db, const char *type, const char *attr);
 
+static DEFINE_SEQLOCK(ksu_original_types_lock);
 static const struct policydb *ksu_original_types_policy;
+static const struct policydb *ksu_original_types_backup;
 static u32 ksu_original_types_limit;
 static u32 ksu_original_types_generation;
+static const struct policydb *ksu_incompatible_types_policy;
+static u32 ksu_incompatible_types_generation;
+static u32 ksu_original_types_watermark;
 
 //////////////////////////////////////////////////////
 // Implementation
@@ -834,52 +842,370 @@ bool ksu_exists(struct policydb *db, const char *type)
     return symtab_search(&db->p_types, type) != NULL;
 }
 
+static void invalidate_original_types_locked(void)
+{
+    WRITE_ONCE(ksu_original_types_policy, NULL);
+    WRITE_ONCE(ksu_original_types_limit, 0);
+    WRITE_ONCE(ksu_original_types_generation, 0);
+    WRITE_ONCE(ksu_incompatible_types_policy, NULL);
+    WRITE_ONCE(ksu_incompatible_types_generation, 0);
+}
+
 bool ksu_set_original_types(struct policydb *db, struct policydb *orig_db, u32 policy_generation)
 {
-    if (!db || !orig_db || !policy_generation || orig_db->p_types.nprim > db->p_types.nprim) {
-        WRITE_ONCE(ksu_original_types_generation, 0);
-        WRITE_ONCE(ksu_original_types_policy, NULL);
-        WRITE_ONCE(ksu_original_types_limit, 0);
+    unsigned long flags;
+    bool valid =
+        db && orig_db && policy_generation && orig_db->p_types.nprim && orig_db->p_types.nprim <= db->p_types.nprim;
+
+    write_seqlock_irqsave(&ksu_original_types_lock, flags);
+    if (valid) {
+        WRITE_ONCE(ksu_original_types_policy, db);
+        WRITE_ONCE(ksu_original_types_backup, orig_db);
+        WRITE_ONCE(ksu_original_types_limit, orig_db->p_types.nprim);
+        WRITE_ONCE(ksu_original_types_generation, policy_generation);
+        WRITE_ONCE(ksu_incompatible_types_policy, NULL);
+        WRITE_ONCE(ksu_incompatible_types_generation, 0);
+        WRITE_ONCE(ksu_original_types_watermark, policy_generation);
+    } else if (!db && orig_db && !policy_generation) {
+        if (ksu_original_types_backup == orig_db)
+            WRITE_ONCE(ksu_original_types_backup, NULL);
+    } else {
+        invalidate_original_types_locked();
+        WRITE_ONCE(ksu_original_types_backup, NULL);
+        WRITE_ONCE(ksu_original_types_watermark, 0);
+    }
+    write_sequnlock_irqrestore(&ksu_original_types_lock, flags);
+    return valid;
+}
+
+static bool sym_prefix_names_match(const struct policydb *db, const struct policydb *orig_db, unsigned int sym_num,
+                                   u32 count)
+{
+    char *const *live_names = db->sym_val_to_name[sym_num];
+    char *const *orig_names = orig_db->sym_val_to_name[sym_num];
+    u32 i;
+
+    if (!count)
+        return true;
+    if (!live_names || !orig_names)
+        return false;
+    for (i = 0; i < count; i++) {
+        if (!live_names[i] || !orig_names[i]) {
+            if (live_names[i] != orig_names[i])
+                return false;
+            continue;
+        }
+        if (strcmp(live_names[i], orig_names[i]) != 0)
+            return false;
+    }
+    return true;
+}
+
+static bool ebitmap_prefix_matches(const struct ebitmap *a, const struct ebitmap *b, u32 limit)
+{
+    const struct ebitmap_node *na = a->node;
+    const struct ebitmap_node *nb = b->node;
+
+    while ((na && na->startbit < limit) || (nb && nb->startbit < limit)) {
+        const unsigned long *ma = NULL;
+        const unsigned long *mb = NULL;
+        unsigned int u;
+        u32 start;
+
+        if (na && (!nb || na->startbit < nb->startbit)) {
+            start = na->startbit;
+            ma = na->maps;
+            na = na->next;
+        } else if (nb && (!na || nb->startbit < na->startbit)) {
+            start = nb->startbit;
+            mb = nb->maps;
+            nb = nb->next;
+        } else {
+            start = na->startbit;
+            ma = na->maps;
+            mb = nb->maps;
+            na = na->next;
+            nb = nb->next;
+        }
+
+        for (u = 0; u < EBITMAP_UNIT_NUMS; u++) {
+            u32 bit_base = start + u * EBITMAP_UNIT_SIZE;
+            unsigned long wa = ma ? ma[u] : 0;
+            unsigned long wb = mb ? mb[u] : 0;
+            unsigned long mask = ~0UL;
+
+            if (bit_base >= limit)
+                break;
+            if (limit - bit_base < EBITMAP_UNIT_SIZE)
+                mask = (1UL << (limit - bit_base)) - 1;
+            if ((wa ^ wb) & mask)
+                return false;
+        }
+    }
+    return true;
+}
+
+// https://github.com/torvalds/linux/commit/749153636643aaa793f14e84e864fdaf5ed0620d
+#define ksu_level_datum_level(lev)                                                                                     \
+    _Generic((lev)->level, struct mls_level *: (lev)->level, struct mls_level: &(lev)->level)
+
+static bool mls_level_matches(const struct mls_level *a, const struct mls_level *b, u32 ncats)
+{
+    return a->sens == b->sens && ebitmap_prefix_matches(&a->cat, &b->cat, ncats);
+}
+
+static bool policydb_original_prefix_matches(struct policydb *db, struct policydb *orig_db)
+{
+    u32 orig_users, orig_roles, orig_types, i;
+
+    if (!db || !orig_db)
+        return false;
+    orig_users = orig_db->p_users.nprim;
+    orig_roles = orig_db->p_roles.nprim;
+    orig_types = orig_db->p_types.nprim;
+    if (!orig_types || db->mls_enabled != orig_db->mls_enabled || db->p_users.nprim < orig_users ||
+        db->p_roles.nprim < orig_roles || db->p_types.nprim < orig_types)
+        return false;
+    if (orig_db->mls_enabled &&
+        (db->p_levels.nprim != orig_db->p_levels.nprim || db->p_cats.nprim != orig_db->p_cats.nprim))
+        return false;
+
+    if (!sym_prefix_names_match(db, orig_db, SYM_USERS, orig_users) ||
+        !sym_prefix_names_match(db, orig_db, SYM_ROLES, orig_roles) ||
+        !sym_prefix_names_match(db, orig_db, SYM_TYPES, orig_types))
+        return false;
+    if (orig_db->mls_enabled && (!sym_prefix_names_match(db, orig_db, SYM_LEVELS, orig_db->p_levels.nprim) ||
+                                 !sym_prefix_names_match(db, orig_db, SYM_CATS, orig_db->p_cats.nprim)))
+        return false;
+
+    if (orig_db->mls_enabled) {
+        for (i = 0; i < orig_db->p_levels.nprim; i++) {
+            const char *name = sym_name(orig_db, SYM_LEVELS, i);
+            const struct mls_level *ll_mls, *ol_mls;
+            const struct level_datum *ll, *ol;
+
+            if (!name)
+                continue;
+            ll = symtab_search(&db->p_levels, name);
+            ol = symtab_search(&orig_db->p_levels, name);
+            if (!ll || !ol || ll->isalias != ol->isalias)
+                return false;
+            ll_mls = ksu_level_datum_level(ll);
+            ol_mls = ksu_level_datum_level(ol);
+            if (!ll_mls || !ol_mls || !mls_level_matches(ll_mls, ol_mls, orig_db->p_cats.nprim))
+                return false;
+        }
+    }
+
+    if (!db->type_val_to_struct || !orig_db->type_val_to_struct)
+        return false;
+    for (i = 0; i < orig_types; i++) {
+        const struct type_datum *lt = db->type_val_to_struct[i];
+        const struct type_datum *ot = orig_db->type_val_to_struct[i];
+
+        if (!lt || !ot) {
+            if (lt != ot)
+                return false;
+            continue;
+        }
+        if (lt->value != ot->value || lt->attribute != ot->attribute || lt->primary != ot->primary)
+            return false;
+    }
+
+    if (orig_roles && (!db->role_val_to_struct || !orig_db->role_val_to_struct))
+        return false;
+    for (i = 0; i < orig_roles; i++) {
+        const struct role_datum *lr = db->role_val_to_struct[i];
+        const struct role_datum *orole = orig_db->role_val_to_struct[i];
+
+        if (!lr || !orole) {
+            if (lr != orole)
+                return false;
+            continue;
+        }
+        if (lr->value != orole->value)
+            return false;
+        if (orole->value != OBJECT_R_VAL && !ebitmap_prefix_matches(&orole->types, &lr->types, orig_types))
+            return false;
+    }
+
+    if (orig_users && (!db->user_val_to_struct || !orig_db->user_val_to_struct))
+        return false;
+    for (i = 0; i < orig_users; i++) {
+        const struct user_datum *lu = db->user_val_to_struct[i];
+        const struct user_datum *ou = orig_db->user_val_to_struct[i];
+
+        if (!lu || !ou) {
+            if (lu != ou)
+                return false;
+            continue;
+        }
+        if (lu->value != ou->value || !ebitmap_prefix_matches(&ou->roles, &lu->roles, orig_roles))
+            return false;
+        if (orig_db->mls_enabled &&
+            (!mls_level_matches(&lu->range.level[0], &ou->range.level[0], orig_db->p_cats.nprim) ||
+             !mls_level_matches(&lu->range.level[1], &ou->range.level[1], orig_db->p_cats.nprim)))
+            return false;
+    }
+
+    return true;
+}
+
+static bool reconcile_original_types(struct policydb *db, u32 policy_generation, u32 *limit_out)
+{
+    const struct policydb *policy, *incompat_policy;
+    u32 limit, generation, incompat_gen, watermark;
+    struct policydb *orig_db;
+    unsigned long flags;
+    unsigned int seq;
+    bool matched;
+
+    if (!db || !policy_generation)
+        return false;
+
+    rcu_read_lock();
+    do {
+        seq = read_seqbegin(&ksu_original_types_lock);
+        policy = READ_ONCE(ksu_original_types_policy);
+        orig_db = (struct policydb *)READ_ONCE(ksu_original_types_backup);
+        limit = READ_ONCE(ksu_original_types_limit);
+        generation = READ_ONCE(ksu_original_types_generation);
+        incompat_policy = READ_ONCE(ksu_incompatible_types_policy);
+        incompat_gen = READ_ONCE(ksu_incompatible_types_generation);
+        watermark = READ_ONCE(ksu_original_types_watermark);
+    } while (read_seqretry(&ksu_original_types_lock, seq));
+
+    if (!orig_db || !orig_db->p_types.nprim) {
+        rcu_read_unlock();
+        return false;
+    }
+    if (policy == db && generation == policy_generation && limit == orig_db->p_types.nprim) {
+        if (limit_out)
+            *limit_out = limit;
+        rcu_read_unlock();
+        return true;
+    }
+    if ((incompat_policy == db && incompat_gen == policy_generation) || (watermark && policy_generation < watermark)) {
+        rcu_read_unlock();
         return false;
     }
 
-    WRITE_ONCE(ksu_original_types_limit, orig_db->p_types.nprim);
-    WRITE_ONCE(ksu_original_types_generation, policy_generation);
-    WRITE_ONCE(ksu_original_types_policy, db);
-    return true;
+    matched = policydb_original_prefix_matches(db, orig_db);
+    limit = orig_db->p_types.nprim;
+
+    write_seqlock_irqsave(&ksu_original_types_lock, flags);
+    if (ksu_original_types_backup == orig_db &&
+        (!ksu_original_types_watermark || policy_generation >= ksu_original_types_watermark)) {
+        if (policy_generation > ksu_original_types_watermark)
+            WRITE_ONCE(ksu_original_types_watermark, policy_generation);
+        if (matched) {
+            if (ksu_original_types_policy != db || ksu_original_types_limit != limit ||
+                ksu_original_types_generation != policy_generation) {
+                WRITE_ONCE(ksu_original_types_policy, db);
+                WRITE_ONCE(ksu_original_types_limit, limit);
+                WRITE_ONCE(ksu_original_types_generation, policy_generation);
+                WRITE_ONCE(ksu_incompatible_types_policy, NULL);
+                WRITE_ONCE(ksu_incompatible_types_generation, 0);
+            }
+        } else if (ksu_incompatible_types_policy != db || ksu_incompatible_types_generation != policy_generation) {
+            invalidate_original_types_locked();
+            WRITE_ONCE(ksu_incompatible_types_policy, db);
+            WRITE_ONCE(ksu_incompatible_types_generation, policy_generation);
+        }
+    } else if (ksu_original_types_backup != orig_db) {
+        matched = false;
+    }
+    write_sequnlock_irqrestore(&ksu_original_types_lock, flags);
+    rcu_read_unlock();
+
+    if (matched && limit_out)
+        *limit_out = limit;
+    return matched;
 }
 
 bool ksu_advance_original_types(struct policydb *db, struct policydb *old_db, u32 old_policy_generation,
                                 u32 policy_generation)
 {
-    u32 original_types_limit = READ_ONCE(ksu_original_types_limit);
-    u32 original_types_generation = READ_ONCE(ksu_original_types_generation);
+    unsigned long flags;
+    bool can_reconcile;
+    bool valid;
 
-    if (!db || !old_db || !old_policy_generation || !policy_generation || !original_types_limit ||
-        !original_types_generation || old_policy_generation != original_types_generation ||
-        READ_ONCE(ksu_original_types_policy) != old_db || db->p_types.nprim < original_types_limit) {
-        WRITE_ONCE(ksu_original_types_generation, 0);
-        WRITE_ONCE(ksu_original_types_policy, NULL);
-        WRITE_ONCE(ksu_original_types_limit, 0);
-        return false;
+    write_seqlock_irqsave(&ksu_original_types_lock, flags);
+    valid = db && old_db && old_policy_generation && policy_generation && policy_generation > old_policy_generation &&
+            policy_generation >= ksu_original_types_watermark && ksu_original_types_limit &&
+            ksu_original_types_generation && old_policy_generation == ksu_original_types_generation &&
+            ksu_original_types_policy == old_db && db->p_types.nprim >= ksu_original_types_limit;
+    if (valid) {
+        WRITE_ONCE(ksu_original_types_policy, db);
+        WRITE_ONCE(ksu_original_types_generation, policy_generation);
+        WRITE_ONCE(ksu_incompatible_types_policy, NULL);
+        WRITE_ONCE(ksu_incompatible_types_generation, 0);
+        if (policy_generation > ksu_original_types_watermark)
+            WRITE_ONCE(ksu_original_types_watermark, policy_generation);
+    } else {
+        if (old_db && old_policy_generation && old_policy_generation > ksu_original_types_watermark)
+            WRITE_ONCE(ksu_original_types_watermark, old_policy_generation);
+        invalidate_original_types_locked();
     }
+    can_reconcile = !valid && db && old_db && old_policy_generation && policy_generation &&
+                    policy_generation > old_policy_generation && policy_generation >= ksu_original_types_watermark &&
+                    ksu_original_types_backup;
+    write_sequnlock_irqrestore(&ksu_original_types_lock, flags);
 
-    WRITE_ONCE(ksu_original_types_generation, policy_generation);
-    WRITE_ONCE(ksu_original_types_policy, db);
-    return true;
+    if (can_reconcile)
+        return reconcile_original_types(db, policy_generation, NULL);
+    return valid;
 }
 
 int ksu_type_is_original(struct policydb *db, u32 policy_generation, u32 type_value)
 {
-    const struct policydb *original_types_policy = READ_ONCE(ksu_original_types_policy);
-    u32 original_types_limit = READ_ONCE(ksu_original_types_limit);
-    u32 original_types_generation = READ_ONCE(ksu_original_types_generation);
+    const struct policydb *policy, *backup, *incompat_policy;
+    u32 limit, generation, incompat_gen, watermark;
+    unsigned int seq;
 
-    if (!db || !policy_generation || original_types_policy != db || original_types_generation != policy_generation ||
-        !original_types_limit || type_value > db->p_types.nprim)
+    if (!db || !policy_generation || type_value > db->p_types.nprim)
         return -1;
 
-    return type_value && type_value <= original_types_limit ? 1 : 0;
+    do {
+        seq = read_seqbegin(&ksu_original_types_lock);
+        policy = READ_ONCE(ksu_original_types_policy);
+        backup = READ_ONCE(ksu_original_types_backup);
+        limit = READ_ONCE(ksu_original_types_limit);
+        generation = READ_ONCE(ksu_original_types_generation);
+        incompat_policy = READ_ONCE(ksu_incompatible_types_policy);
+        incompat_gen = READ_ONCE(ksu_incompatible_types_generation);
+        watermark = READ_ONCE(ksu_original_types_watermark);
+    } while (read_seqretry(&ksu_original_types_lock, seq));
+
+    if (likely(policy == db && generation == policy_generation && limit))
+        return type_value && type_value <= limit ? 1 : 0;
+
+    if (!backup || (incompat_policy == db && incompat_gen == policy_generation) ||
+        (watermark && policy_generation < watermark))
+        return -1;
+
+    if (!reconcile_original_types(db, policy_generation, &limit))
+        return -1;
+    return type_value && type_value <= limit ? 1 : 0;
+}
+
+static void forget_original_types(struct policydb *db)
+{
+    unsigned long flags;
+
+    write_seqlock_irqsave(&ksu_original_types_lock, flags);
+    if (ksu_original_types_backup == db)
+        WRITE_ONCE(ksu_original_types_backup, NULL);
+    if (ksu_original_types_policy == db) {
+        WRITE_ONCE(ksu_original_types_policy, NULL);
+        WRITE_ONCE(ksu_original_types_limit, 0);
+        WRITE_ONCE(ksu_original_types_generation, 0);
+    }
+    if (ksu_incompatible_types_policy == db) {
+        WRITE_ONCE(ksu_incompatible_types_policy, NULL);
+        WRITE_ONCE(ksu_incompatible_types_generation, 0);
+    }
+    write_sequnlock_irqrestore(&ksu_original_types_lock, flags);
 }
 
 // Access vector rules
@@ -949,6 +1275,9 @@ bool ksu_genfscon(struct policydb *db, const char *fs_name, const char *path, co
 
 void ksu_destroy_sepolicy(struct selinux_policy *pol)
 {
+    if (!pol)
+        return;
+    forget_original_types(&pol->policydb);
     policydb_destroy(&pol->policydb);
     kfree(pol);
 }

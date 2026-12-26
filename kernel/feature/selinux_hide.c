@@ -17,13 +17,17 @@
 #include <linux/fs.h>
 #include <asm-generic/errno-base.h>
 #include <net/genetlink.h>
+#include <linux/magic.h>
 #include <linux/moduleparam.h>
 #include <linux/mutex.h>
+#include <linux/namei.h>
+#include <linux/path.h>
 #include <linux/security.h>
 #include <linux/xattr.h>
 // security/selinux/include/security.h
 #include <security.h>
 #include <ss/context.h>
+#include <ss/sidtab.h>
 #include <ss/services.h>
 #include <ss/mls.h>
 #include <ss/conditional.h>
@@ -75,8 +79,8 @@ static int security_context_to_sid_with_policy(struct selinux_policy *policy, co
 static int security_sid_to_context_with_policy(struct selinux_policy *policy, u32 sid, char **scontext,
                                                u32 *scontext_len);
 static int security_context_to_sid_live(const char *scontext, u32 scontext_len, u32 *sid);
-static void security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, u32 tsid, u16 tclass,
-                                                 struct av_decision *avd);
+static int security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, bool s_from_backup, u32 tsid,
+                                                bool t_from_backup, u16 tclass, struct av_decision *avd);
 static void (*security_dump_masked_av_fn)(struct policydb *policydb, struct context *scontext, struct context *tcontext,
                                           u16 tclass, u32 permissions, const char *reason) = NULL;
 static void (*context_struct_compute_av_fn)(struct policydb *policydb, struct context *scontext,
@@ -94,6 +98,13 @@ static int (*security_validate_transition_fn)(struct selinux_state *state, u32 o
 
 static write_op_fn *context_write, *access_write;
 static write_op_fn orig_context_write, orig_access_write;
+
+// https://cs.android.com/android/_/android/kernel/common/+/e67b79850fcc4eb5816d69d34fd82aeda350aca7
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
+#define ksu_security_sid_to_context_compat(...) security_sid_to_context(__VA_ARGS__)
+#else
+#define ksu_security_sid_to_context_compat(...) security_sid_to_context(&selinux_state, __VA_ARGS__)
+#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)
@@ -116,19 +127,31 @@ static ssize_t my_write_context(struct file *file, char *buf, size_t size)
         return orig_context_write(file, buf, size);
     }
     char *canon = NULL;
-    u32 sid, len;
+    u32 sid = SECSID_NULL, backup_sid = SECSID_NULL, len = 0;
     ssize_t length;
+    int live_rc = 0;
 
     length =
         ksu_avc_has_perm_compat(current_sid(), SECINITSID_SECURITY, SECCLASS_SECURITY, SECURITY__CHECK_CONTEXT, NULL);
     if (length)
         goto out;
-    length = security_context_to_sid_with_policy(backup_sepolicy, buf, size, &sid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
-    if (length) {
-        goto out;
-    }
 
-    length = security_sid_to_context_with_policy(backup_sepolicy, sid, &canon, &len);
+    // Share the live sid2str cache with proc/xattr readers after backup validation
+    length = security_context_to_sid_live(buf, size, &sid);
+    if (length == -EAGAIN) {
+        length = security_context_to_sid_with_policy(backup_sepolicy, buf, size, &backup_sid, SECSID_NULL, GFP_KERNEL,
+                                                     &sid, &live_rc);
+        if (length)
+            goto out;
+        if (live_rc)
+            length = security_sid_to_context_with_policy(backup_sepolicy, backup_sid, &canon, &len);
+        else
+            length = ksu_security_sid_to_context_compat(sid, &canon, &len);
+    } else if (length) {
+        goto out;
+    } else {
+        length = ksu_security_sid_to_context_compat(sid, &canon, &len);
+    }
     if (length)
         goto out;
 
@@ -147,12 +170,27 @@ out:
     return length;
 }
 
+static int resolve_access_context_sid(const char *scontext, u32 scontext_len, u32 *sid, bool *from_backup)
+{
+    int rc;
+
+    *from_backup = false;
+    rc = security_context_to_sid_live(scontext, scontext_len, sid);
+    if (rc == -EAGAIN) {
+        *from_backup = true;
+        rc = security_context_to_sid_with_policy(backup_sepolicy, scontext, scontext_len, sid, SECSID_NULL, GFP_KERNEL,
+                                                 NULL, NULL);
+    }
+    return rc;
+}
+
 static ssize_t my_write_access(struct file *file, char *buf, size_t size)
 {
     // apply to all app uids
     if (likely(current_uid().val < 10000)) {
         return orig_access_write(file, buf, size);
     }
+    bool s_from_backup = false, t_from_backup = false;
     char *scon = NULL, *tcon = NULL;
     u32 ssid, tsid, sconlen, tconlen;
     u16 tclass;
@@ -180,19 +218,28 @@ static ssize_t my_write_access(struct file *file, char *buf, size_t size)
     sconlen = strlen(scon);
     tconlen = strlen(tcon);
 
-    length =
-        security_context_to_sid_with_policy(backup_sepolicy, scon, sconlen, &ssid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
-    if (length) {
+    length = resolve_access_context_sid(scon, sconlen, &ssid, &s_from_backup);
+    if (length)
         goto out;
-    }
 
-    length =
-        security_context_to_sid_with_policy(backup_sepolicy, tcon, tconlen, &tsid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
-    if (length) {
+    length = resolve_access_context_sid(tcon, tconlen, &tsid, &t_from_backup);
+    if (length)
         goto out;
-    }
 
-    security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, &avd);
+    if (security_compute_av_user_with_policy(backup_sepolicy, ssid, s_from_backup, tsid, t_from_backup, tclass, &avd) ==
+        -ESTALE) {
+        length = security_context_to_sid_with_policy(backup_sepolicy, scon, sconlen, &ssid, SECSID_NULL, GFP_KERNEL,
+                                                     NULL, NULL);
+        if (length)
+            goto out;
+
+        length = security_context_to_sid_with_policy(backup_sepolicy, tcon, tconlen, &tsid, SECSID_NULL, GFP_KERNEL,
+                                                     NULL, NULL);
+        if (length)
+            goto out;
+
+        security_compute_av_user_with_policy(backup_sepolicy, ssid, true, tsid, true, tclass, &avd);
+    }
 
     // stock reads 1; a loader load_policy may have bumped the backup before we load
     avd.seqno = 1;
@@ -453,6 +500,173 @@ static int selinux_hide_init_setxattr()
     return 0;
 }
 
+// https://github.com/torvalds/linux/commit/749153636643aaa793f14e84e864fdaf5ed0620d
+#define ksu_level_datum_level(lev)                                                                                     \
+    _Generic((lev)->level, struct mls_level *: (lev)->level, struct mls_level: &(lev)->level)
+
+static bool sidtab_entry_visible_in_backup_slow(struct policydb *live_db, struct policydb *backup_db,
+                                                const struct context *ctx)
+{
+    struct user_datum *usr;
+    struct role_datum *role;
+    struct type_datum *typ;
+    struct context backup_ctx;
+    const char *name;
+
+    if (live_db->mls_enabled != backup_db->mls_enabled)
+        return false;
+    if (!ctx->user || ctx->user > live_db->p_users.nprim || !ctx->role || ctx->role > live_db->p_roles.nprim ||
+        !ctx->type || ctx->type > live_db->p_types.nprim)
+        return false;
+
+    name = sym_name(live_db, SYM_TYPES, ctx->type - 1);
+    if (!name)
+        return false;
+    typ = symtab_search(&backup_db->p_types, name);
+    if (!typ || typ->attribute)
+        return false;
+    name = sym_name(live_db, SYM_ROLES, ctx->role - 1);
+    if (!name)
+        return false;
+    role = symtab_search(&backup_db->p_roles, name);
+    if (!role)
+        return false;
+    name = sym_name(live_db, SYM_USERS, ctx->user - 1);
+    if (!name)
+        return false;
+    usr = symtab_search(&backup_db->p_users, name);
+    if (!usr)
+        return false;
+
+    backup_ctx = *ctx;
+    backup_ctx.user = usr->value;
+    backup_ctx.role = role->value;
+    backup_ctx.type = typ->value;
+    if (backup_db->mls_enabled) {
+        int l;
+
+        for (l = 0; l < 2; l++) {
+            const struct mls_level *lev_mls;
+            struct level_datum *lev;
+            u32 sens = ctx->range.level[l].sens;
+
+            if (!sens || sens > live_db->p_levels.nprim)
+                return false;
+            name = sym_name(live_db, SYM_LEVELS, sens - 1);
+            if (!name)
+                return false;
+            lev = symtab_search(&backup_db->p_levels, name);
+            if (!lev)
+                return false;
+            lev_mls = ksu_level_datum_level(lev);
+            if (!lev_mls || !lev_mls->sens || lev_mls->sens > backup_db->p_levels.nprim ||
+                !sym_name(backup_db, SYM_LEVELS, lev_mls->sens - 1))
+                return false;
+            backup_ctx.range.level[l].sens = lev_mls->sens;
+        }
+    }
+    return policydb_context_isvalid(backup_db, &backup_ctx) != 0;
+}
+
+// https://cs.android.com/android/_/android/kernel/common/+/66f8e2f03c02e812002f8e9e465681cc62edda5b
+static int security_sidtab_hash_stats_filtered(struct selinux_policy *backup, char *page)
+{
+    struct selinux_policy *policy;
+    struct policydb *live_db, *backup_db;
+    struct sidtab *sidtab;
+    struct sidtab_entry *entry;
+    u32 orig_users, orig_roles, orig_types;
+    bool fast_type_mark;
+    unsigned int i;
+    unsigned int cur_bucket = 0;
+    int chain_len = 0;
+    int slots_used = 0;
+    int entries = 0;
+    int max_chain_len = 0;
+
+    rcu_read_lock();
+    policy = rcu_dereference(selinux_state.policy);
+    if (unlikely(!policy || !policy->sidtab)) {
+        rcu_read_unlock();
+        return -EINVAL;
+    }
+
+    live_db = &policy->policydb;
+    backup_db = &backup->policydb;
+    orig_users = backup_db->p_users.nprim;
+    orig_roles = backup_db->p_roles.nprim;
+    orig_types = backup_db->p_types.nprim;
+    fast_type_mark = orig_types && orig_types <= live_db->p_types.nprim &&
+                     ksu_type_is_original(live_db, policy->latest_granting, 1) > 0;
+
+    sidtab = policy->sidtab;
+    hash_for_each_rcu (sidtab->context_to_sid, i, entry, list) {
+        const struct context *ctx = &entry->context;
+
+        if (unlikely(ctx->len))
+            continue;
+        if (likely(fast_type_mark)) {
+            if (!ctx->type || ctx->type > orig_types || !ctx->user || ctx->user > orig_users || !ctx->role ||
+                ctx->role > orig_roles)
+                continue;
+        } else if (!sidtab_entry_visible_in_backup_slow(live_db, backup_db, ctx)) {
+            continue;
+        }
+        entries++;
+        if (i == cur_bucket) {
+            chain_len++;
+            if (chain_len == 1)
+                slots_used++;
+        } else {
+            cur_bucket = i;
+            if (chain_len > max_chain_len)
+                max_chain_len = chain_len;
+            chain_len = 0;
+        }
+    }
+    rcu_read_unlock();
+
+    if (chain_len > max_chain_len)
+        max_chain_len = chain_len;
+
+    return scnprintf(page, PAGE_SIZE,
+                     "entries: %d\nbuckets used: %d/%d\n"
+                     "longest chain: %d\n",
+                     entries, slots_used, SIDTAB_HASH_BUCKETS, max_chain_len);
+}
+
+typedef typeof(((struct file_operations *)0)->read) sel_read_sidtab_hash_stats_fn;
+static sel_read_sidtab_hash_stats_fn orig_sel_read_sidtab_hash_stats, *sel_read_sidtab_hash_stats_slot;
+
+static ssize_t my_sel_read_sidtab_hash_stats(struct file *filp, char __user *buf, size_t count, loff_t *ppos)
+{
+    sel_read_sidtab_hash_stats_fn orig_read = READ_ONCE(orig_sel_read_sidtab_hash_stats);
+    struct selinux_policy *backup;
+    char *page;
+    ssize_t length;
+
+    if (unlikely(!orig_read))
+        return -EINVAL;
+
+    if (likely(current_uid().val < 10000) || !READ_ONCE(ksu_selinux_hide_enabled))
+        return orig_read(filp, buf, count, ppos);
+
+    backup = READ_ONCE(backup_sepolicy);
+    if (unlikely(!backup))
+        return orig_read(filp, buf, count, ppos);
+
+    page = (char *)__get_free_page(GFP_KERNEL);
+    if (!page)
+        return -ENOMEM;
+
+    length = security_sidtab_hash_stats_filtered(backup, page);
+    if (length >= 0)
+        length = simple_read_from_buffer(buf, count, ppos, page, length);
+    free_page((unsigned long)page);
+
+    return length;
+}
+
 static DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
 static struct page *fake_status = NULL;
 
@@ -590,6 +804,39 @@ static int ksu_selinux_hide_enable()
         goto unhook;
     }
 
+    if (!sel_read_sidtab_hash_stats_slot) {
+        struct file_operations *stats_ops = find_kernel_symbol_exact("sel_sidtab_hash_stats_ops");
+        if (!stats_ops) {
+            struct path stats_path;
+            if (!kern_path("/sys/fs/selinux/ss/sidtab_hash_stats", LOOKUP_FOLLOW, &stats_path)) {
+                struct inode *inode = d_inode(stats_path.dentry);
+                if (inode && inode->i_sb && inode->i_sb->s_magic == SELINUX_MAGIC)
+                    stats_ops = (struct file_operations *)inode->i_fop;
+                path_put(&stats_path);
+            }
+        }
+        if (stats_ops && stats_ops->read)
+            sel_read_sidtab_hash_stats_slot = &stats_ops->read;
+        else
+            pr_warn("selinux_hide: sel_sidtab_hash_stats_ops not found\n");
+    }
+    if (sel_read_sidtab_hash_stats_slot && *sel_read_sidtab_hash_stats_slot != my_sel_read_sidtab_hash_stats) {
+        sel_read_sidtab_hash_stats_fn my_read = my_sel_read_sidtab_hash_stats;
+        bool saved_orig = false;
+
+        if (!READ_ONCE(orig_sel_read_sidtab_hash_stats)) {
+            WRITE_ONCE(orig_sel_read_sidtab_hash_stats, *sel_read_sidtab_hash_stats_slot);
+            saved_orig = true;
+        }
+        ret = ksu_patch_text(sel_read_sidtab_hash_stats_slot, &my_read, sizeof(my_read), KSU_PATCH_TEXT_FLUSH_DCACHE);
+        if (ret) {
+            pr_err("selinux_hide: init: patch_text sel_read_sidtab_hash_stats err: %d\n", ret);
+            if (saved_orig)
+                WRITE_ONCE(orig_sel_read_sidtab_hash_stats, NULL);
+            goto unhook;
+        }
+    }
+
     ret = ksu_lsm_hook(&selinux_setprocattr_hook);
     if (ret) {
         pr_err("selinux_hide: init: selinux_setprocattr_hook err: %d\n", ret);
@@ -626,6 +873,16 @@ static void ksu_selinux_hide_unhook()
         orig_access_write = NULL;
         if (ret) {
             pr_err("selinux_hide: exit: patch_text access_write err: %d\n", ret);
+        }
+    }
+    if (sel_read_sidtab_hash_stats_slot && READ_ONCE(orig_sel_read_sidtab_hash_stats) &&
+        *sel_read_sidtab_hash_stats_slot == my_sel_read_sidtab_hash_stats) {
+        sel_read_sidtab_hash_stats_fn orig_read = READ_ONCE(orig_sel_read_sidtab_hash_stats);
+
+        ret =
+            ksu_patch_text(sel_read_sidtab_hash_stats_slot, &orig_read, sizeof(orig_read), KSU_PATCH_TEXT_FLUSH_DCACHE);
+        if (ret) {
+            pr_err("selinux_hide: exit: patch_text sel_read_sidtab_hash_stats err: %d\n", ret);
         }
     }
     if (sel_open_handle_status_slot && orig_sel_open_handle_status) {
@@ -754,15 +1011,23 @@ void __exit ksu_selinux_hide_exit()
 
 void ksu_selinux_hide_drop_backup_if_unused()
 {
+    struct selinux_policy *backup = NULL;
+
     mutex_lock(&selinux_hide_mutex);
     if (!ksu_selinux_hide_keep_backup && backup_sepolicy) {
-        pr_info("selinux_hide is not enabled - drop backup_sepolicy\n");
-        sidtab_destroy(backup_sepolicy->sidtab);
-        kfree(backup_sepolicy->sidtab);
-        ksu_destroy_sepolicy(backup_sepolicy);
-        backup_sepolicy = NULL;
+        backup = backup_sepolicy;
+        WRITE_ONCE(backup_sepolicy, NULL);
+        ksu_set_original_types(NULL, &backup->policydb, 0);
     }
     mutex_unlock(&selinux_hide_mutex);
+
+    if (backup) {
+        pr_info("selinux_hide is not enabled - drop backup_sepolicy\n");
+        synchronize_rcu();
+        sidtab_destroy(backup->sidtab);
+        kfree(backup->sidtab);
+        ksu_destroy_sepolicy(backup);
+    }
 }
 
 /*
@@ -1032,10 +1297,12 @@ static int backup_string_to_context_struct(struct policydb *pol, struct policydb
         goto out;
 
     type_is_original = ksu_type_is_original(live_pol, policy_generation, typdatum->value);
-    if (type_is_original <= 0) {
+    if (type_is_original < 0) {
         rc = -EAGAIN;
         goto out;
     }
+    if (!type_is_original)
+        goto out;
 
     ctx->type = typdatum->value;
 
@@ -1046,8 +1313,13 @@ static int backup_string_to_context_struct(struct policydb *pol, struct policydb
     /* Check the validity of the new context. */
     // user, role and original type values are the same in both policies
     rc = -EINVAL;
-    if (!policydb_context_isvalid(pol, ctx) || !policydb_context_isvalid(live_pol, ctx))
+    if (!policydb_context_isvalid(pol, ctx))
         goto out;
+    if (unlikely(ctx->user > live_pol->p_users.nprim || ctx->role > live_pol->p_roles.nprim ||
+                 ctx->type > live_pol->p_types.nprim)) {
+        rc = -EAGAIN;
+        goto out;
+    }
     rc = 0;
 out:
     if (rc)
@@ -1061,7 +1333,6 @@ static int security_context_to_sid_live(const char *scontext, u32 scontext_len, 
     struct selinux_policy *policy;
     struct context context;
     char *scontext2;
-    u32 backup_sid;
     int rc;
 
     /* An empty security context is never valid. */
@@ -1082,10 +1353,7 @@ retry:
     if (rc)
         goto out_unlock;
 
-    // update backup sidtab first
-    rc = sidtab_context_to_sid(backup_sepolicy->sidtab, &context, &backup_sid);
-    if (!rc)
-        rc = sidtab_context_to_sid(policy->sidtab, &context, sid);
+    rc = sidtab_context_to_sid(policy->sidtab, &context, sid);
     context_destroy(&context);
     if (rc == -ESTALE) {
         // retry after live policy reload
@@ -1540,23 +1808,64 @@ static void context_struct_compute_av(struct policydb *policydb, struct context 
     type_attribute_bounds_av(policydb, scontext, tcontext, tclass, avd);
 }
 
-static void __nocfi security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, u32 tsid, u16 tclass,
-                                                         struct av_decision *avd)
+static bool live_context_matches_backup(struct selinux_policy *live_policy, struct policydb *policydb,
+                                        const struct context *ctx)
 {
-    struct policydb *policydb;
-    struct sidtab *sidtab;
-    struct context *scontext = NULL, *tcontext = NULL;
+    if (!live_policy || !ctx)
+        return false;
+    if (ksu_type_is_original(&live_policy->policydb, live_policy->latest_granting, ctx->type) <= 0)
+        return false;
+    if (!ctx->type || ctx->type > policydb->p_types.nprim)
+        return false;
+    return ctx->user && ctx->user <= policydb->p_users.nprim && ctx->role && ctx->role <= policydb->p_roles.nprim;
+}
 
-    // remove: rcu lock
+static int __nocfi security_compute_av_user_with_policy(struct selinux_policy *policy, u32 ssid, bool s_from_backup,
+                                                        u32 tsid, bool t_from_backup, u16 tclass,
+                                                        struct av_decision *avd)
+{
+    struct selinux_policy *live_policy;
+    struct policydb *policydb;
+    struct sidtab *s_sidtab, *t_sidtab;
+    struct context *scontext = NULL, *tcontext = NULL;
+    int rc = 0;
+
     avd_init(policy, avd);
-    // remove: if (!selinux_initialized())
 
     policydb = &policy->policydb;
-    sidtab = policy->sidtab;
 
-    scontext = sidtab_search(sidtab, ssid);
+    rcu_read_lock();
+    live_policy = rcu_dereference(selinux_state.policy);
+    s_sidtab = s_from_backup ? policy->sidtab : (live_policy ? live_policy->sidtab : NULL);
+    t_sidtab = t_from_backup ? policy->sidtab : (live_policy ? live_policy->sidtab : NULL);
+
+    if (s_sidtab)
+        scontext = sidtab_search(s_sidtab, ssid);
     if (!scontext) {
+        if (!s_from_backup) {
+            rc = -ESTALE;
+            goto out;
+        }
         pr_err("SELinux: %s:  unrecognized SID %d\n", __func__, ssid);
+        goto out;
+    }
+    if (!s_from_backup && !live_context_matches_backup(live_policy, policydb, scontext)) {
+        rc = -ESTALE;
+        goto out;
+    }
+
+    if (t_sidtab)
+        tcontext = sidtab_search(t_sidtab, tsid);
+    if (!tcontext) {
+        if (!t_from_backup) {
+            rc = -ESTALE;
+            goto out;
+        }
+        pr_err("SELinux: %s:  unrecognized SID %d\n", __func__, tsid);
+        goto out;
+    }
+    if (!t_from_backup && !live_context_matches_backup(live_policy, policydb, tcontext)) {
+        rc = -ESTALE;
         goto out;
     }
 
@@ -1564,11 +1873,16 @@ static void __nocfi security_compute_av_user_with_policy(struct selinux_policy *
     if (ebitmap_get_bit(&policydb->permissive_map, scontext->type))
         avd->flags |= AVD_FLAGS_PERMISSIVE;
 
-    tcontext = sidtab_search(sidtab, tsid);
-    if (!tcontext) {
-        pr_err("SELinux: %s:  unrecognized SID %d\n", __func__, tsid);
-        goto out;
-    }
+#ifdef AVD_FLAGS_NEVERAUDIT
+    // https://cs.android.com/android/_/android/kernel/common/+/1106896146d8711fdc899e6fc792e1d01f9b9f15
+    /* neveraudit domain? */
+    if (ebitmap_get_bit(&policydb->neveraudit_map, scontext->type))
+        avd->flags |= AVD_FLAGS_NEVERAUDIT;
+
+    /* both permissive and neveraudit => allow */
+    if (avd->flags == (AVD_FLAGS_PERMISSIVE | AVD_FLAGS_NEVERAUDIT))
+        goto allow;
+#endif
 
     if (unlikely(!tclass)) {
         if (policydb->allow_unknown)
@@ -1582,7 +1896,12 @@ static void __nocfi security_compute_av_user_with_policy(struct selinux_policy *
         context_struct_compute_av(policydb, scontext, tcontext, tclass, avd, NULL);
     }
 out:
-    return;
+    rcu_read_unlock();
+#ifdef AVD_FLAGS_NEVERAUDIT
+    if (avd->flags & AVD_FLAGS_NEVERAUDIT)
+        avd->auditallow = avd->auditdeny = 0;
+#endif
+    return rc;
 allow:
     avd->allowed = 0xffffffff;
     goto out;
