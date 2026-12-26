@@ -180,6 +180,7 @@ pub fn run_stage(stage: &str, wait: ScriptWait) {
 }
 
 pub fn on_services() {
+    crate::soft_reboot_ext::lifehide::spawn_watcher("services");
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip on_services");
         return;
@@ -202,6 +203,7 @@ pub fn on_services() {
 }
 
 pub fn on_boot_completed() {
+    crate::soft_reboot_ext::lifehide::spawn_watcher("boot-completed");
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip on_boot_completed");
         return;
