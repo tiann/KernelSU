@@ -219,10 +219,15 @@ static void __init ksu_register_sys_enter(void)
     int ret;
 
     init_tp_probes();
+    // Before the scan, so that no new pid namespace init falls in between:
+    // catch Android's init if a container host starts it in one
+    ksu_mark_pidns_inits_start();
     ksu_mark_running_process();
     ret = register_trace_prio_sys_enter(ksu_sys_enter_handler, NULL, INT_MIN);
     if (ret) {
         pr_err("hook_manager: failed to register sys_enter tracepoint: %d\n", ret);
+        ksu_mark_pidns_inits_stop();
+        tracepoint_synchronize_unregister();
         remove_tp_probes();
         ksu_unmark_all_process();
         return;
@@ -258,6 +263,7 @@ void __exit ksu_syscall_hook_manager_exit(void)
     pr_info("hook_manager: ksu_hook_manager_exit called\n");
 #if defined(CONFIG_HAVE_SYSCALL_TRACEPOINTS) && defined(CONFIG_TRACEPOINTS)
     if (sys_enter_registered) {
+        ksu_mark_pidns_inits_stop();
         remove_tp_probes();
         unregister_trace_sys_enter(ksu_sys_enter_handler, NULL);
         tracepoint_synchronize_unregister();

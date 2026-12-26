@@ -18,6 +18,12 @@ void ksu_mark_all_process(void);
 void ksu_unmark_all_process(void);
 void ksu_mark_running_process(void);
 
+// Mark new pid namespace inits while Android's pid namespace is undecided
+void ksu_mark_pidns_inits_start(void);
+void ksu_mark_pidns_inits_stop(void);
+// Android's pid namespace was just decided
+void ksu_mark_handle_pidns_decided(void);
+
 int ksu_get_task_mark(pid_t pid);
 int ksu_set_task_mark(pid_t pid, bool mark);
 

@@ -16,6 +16,9 @@
 #include <linux/compiler_types.h>
 #include <linux/hashtable.h>
 #include <linux/kref.h>
+#include <linux/module.h>
+#include <linux/sched.h>
+#include <linux/sched/task.h>
 
 #include "klog.h" // IWYU pragma: keep
 #include "ksu.h"
@@ -26,6 +29,7 @@
 #include "uapi/supercall.h"
 #include "manager/manager_identity.h"
 #include "infra/su_mount_ns.h"
+#include "infra/pidns.h"
 #include "feature/shell_su_adb_only.h"
 
 #define FILE_MAGIC 0x7f4b5355 // ' KSU', u32
@@ -490,6 +494,13 @@ static void do_persistent_allow_list(struct callback_head *_cb)
     loff_t off = 0;
     int i;
 
+    // Runs after exit_fs() if init is exiting, e.g. its container is being
+    // stopped; path lookups would oops
+    if (current->flags & PF_EXITING) {
+        pr_warn("save_allow_list: init is exiting, skip\n");
+        goto out_free;
+    }
+
     const struct cred *saved = override_creds(ksu_cred);
     struct file *fp = filp_open(KERNEL_SU_ALLOWLIST, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (IS_ERR(fp)) {
@@ -518,21 +529,20 @@ close_file:
     filp_close(fp, 0);
 out:
     revert_creds(saved);
+out_free:
     kfree(_cb);
+    module_put(THIS_MODULE);
 }
 
 void ksu_persistent_allow_list()
 {
-    struct task_struct *tsk;
-
-    rcu_read_lock();
-    tsk = get_pid_task(find_vpid(1), PIDTYPE_PID);
+    // Android's init, also when the caller sits in a nested pid namespace or
+    // Android runs in a child one: global pid 1 may be a container host
+    struct task_struct *tsk = ksu_get_android_init();
     if (!tsk) {
-        rcu_read_unlock();
         pr_err("save_allow_list find init task err\n");
         return;
     }
-    rcu_read_unlock();
 
     struct callback_head *cb = kzalloc(sizeof(struct callback_head), GFP_KERNEL);
     if (!cb) {
@@ -540,7 +550,14 @@ void ksu_persistent_allow_list()
         goto put_task;
     }
     cb->func = do_persistent_allow_list;
+    // The work may stay queued until init next leaves the kernel, which can be
+    // long after an rmmod started; keep the callback's module text until then
+    if (!try_module_get(THIS_MODULE)) {
+        kfree(cb);
+        goto put_task;
+    }
     if (task_work_add(tsk, cb, TWA_RESUME)) {
+        module_put(THIS_MODULE);
         kfree(cb);
         pr_warn("save_allow_list add task_work failed\n");
     }
