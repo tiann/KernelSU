@@ -1011,15 +1011,23 @@ void __exit ksu_selinux_hide_exit()
 
 void ksu_selinux_hide_drop_backup_if_unused()
 {
+    struct selinux_policy *backup = NULL;
+
     mutex_lock(&selinux_hide_mutex);
     if (!ksu_selinux_hide_keep_backup && backup_sepolicy) {
-        pr_info("selinux_hide is not enabled - drop backup_sepolicy\n");
-        sidtab_destroy(backup_sepolicy->sidtab);
-        kfree(backup_sepolicy->sidtab);
-        ksu_destroy_sepolicy(backup_sepolicy);
-        backup_sepolicy = NULL;
+        backup = backup_sepolicy;
+        WRITE_ONCE(backup_sepolicy, NULL);
+        ksu_set_original_types(NULL, &backup->policydb, 0);
     }
     mutex_unlock(&selinux_hide_mutex);
+
+    if (backup) {
+        pr_info("selinux_hide is not enabled - drop backup_sepolicy\n");
+        synchronize_rcu();
+        sidtab_destroy(backup->sidtab);
+        kfree(backup->sidtab);
+        ksu_destroy_sepolicy(backup);
+    }
 }
 
 /*
