@@ -106,9 +106,20 @@ pub fn init() -> Result<()> {
     if ksuinit::has_kernelsu() {
         log::info!("KernelSU may be already loaded in kernel, skip!");
     } else {
-        log::info!("Loading kernelsu.ko..");
-        if let Err(e) = load_module_from_path("/kernelsu.ko") {
-            log::error!("Cannot load kernelsu.ko: {:?}", e);
+        // ksud adds the 16K page build if there is one: the page size can be
+        // switched without patching the ramdisk again.
+        const MODULE_16K: &str = "/kernelsu-16k.ko";
+        let module = if cfg!(target_arch = "aarch64")
+            && rustix::param::page_size() == 16384
+            && access(MODULE_16K, Access::EXISTS).is_ok()
+        {
+            MODULE_16K
+        } else {
+            "/kernelsu.ko"
+        };
+        log::info!("Loading {module}..");
+        if let Err(e) = load_module_from_path(module) {
+            log::error!("Cannot load {module}: {e:?}");
         }
     }
 

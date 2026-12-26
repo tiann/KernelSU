@@ -7,6 +7,11 @@ on:
         description: 'KMI version'
         required: true
         type: string
+      ddk_kmi:
+        description: 'KMI of the ddk image, if it is not named after kmi'
+        required: false
+        default: ''
+        type: string
       ddk_release:
         description: 'DDK release version'
         required: false
@@ -33,7 +38,7 @@ jobs:
     name: Build kernelsu.ko for ${{ inputs.kmi }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.ddk_kmi || inputs.kmi }}-${{ inputs.ddk_release }}
       options: --privileged
 
     steps:
@@ -65,7 +70,8 @@ jobs:
         if [ "${{ github.event_name }}" = "pull_request" ]; then
           EXTRA_ARGS="$EXTRA_ARGS KSU_IS_PR_BUILD=1"
         fi
-        CONFIG_KSU=m CC=clang make $EXTRA_ARGS
+        TARGET=${{ endsWith(inputs.kmi, '-16k') && '16k' || 'all' }}
+        CONFIG_KSU=m CC=clang make $TARGET $EXTRA_ARGS
         
         echo "=== Build completed ==="
 
@@ -89,7 +95,9 @@ jobs:
         name: aarch64-${{ inputs.kmi }}-lkm
         path: /github/workspace/out/aarch64/${{ inputs.kmi }}_kernelsu.ko
 
+    # x86_64 has no 16K page kernels
     - name: Build kernelsu.ko for x64
+      if: ${{ !endsWith(inputs.kmi, '-16k') }}
       env:
         PACKAGE_NAME: ${{ inputs.package_name }}
         EXPECTED_SIZE: ${{ inputs.expected_size }}
@@ -171,6 +179,7 @@ jobs:
         echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
         
     - name: Upload x64 kernelsu.ko artifact
+      if: ${{ !endsWith(inputs.kmi, '-16k') }}
       uses: actions/upload-artifact@v7
       with:
         name: x86_64-${{ inputs.kmi }}-lkm

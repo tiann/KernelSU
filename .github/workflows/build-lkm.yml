@@ -32,9 +32,22 @@ jobs:
           - android16-6.12
           - android17-6.18-kg5
           - android17-6.18-kg6
+        include:
+          # 16K page kernels need their own build, see kernel/tools/prepare-ddk-16k.sh
+          - kmi: android14-6.1-16k
+            ddk_kmi: android14-6.1
+          - kmi: android15-6.6-16k
+            ddk_kmi: android15-6.6
+          - kmi: android16-6.12-16k
+            ddk_kmi: android16-6.12
+          - kmi: android17-6.18-kg5-16k
+            ddk_kmi: android17-6.18-kg5
+          - kmi: android17-6.18-kg6-16k
+            ddk_kmi: android17-6.18-kg6
     uses: ./.github/workflows/ddk-lkm.yml
     with:
       kmi: ${{ matrix.kmi }}
+      ddk_kmi: ${{ matrix.ddk_kmi || matrix.kmi }}
       package_name: ${{ inputs.package_name || '' }}
       expected_size: ${{ inputs.expected_size || '' }}
       expected_hash: ${{ inputs.expected_hash || '' }}

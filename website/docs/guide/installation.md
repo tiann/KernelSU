@@ -149,6 +149,8 @@ A few options that need to be explained:
 1. The `--magiskboot` option can specify the path of magiskboot. If not specified, ksud will look for it in the environment variables. If you don’t know how to get magiskboot, you can check [here](#patch-boot-image).
 2. The `--kmi` option can specify the `KMI` version. If the kernel name of your device doesn't follow the KMI specification, you can specify it using this option.
 
+Devices with a 16K page size need a module built for it. The built-in modules cover both: for `android14-6.1` and later, `ksud` adds the 4K and the 16K module to the image and the one matching the running kernel is loaded at boot, so you can switch the page size without patching again. If you pass your own module with `--module`, it must be built for the page size your kernel uses.
+
 The most common usage is:
 
 ```sh

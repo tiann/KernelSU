@@ -18,10 +18,17 @@ $(info -- OUTPUT DIR: $(ODIR))
 $(info -- KERNEL RELEASE: $(KERNEL_RELEASE))
 $(info -- KBUILD_ARGS: $(KBUILD_ARGS))
 
-.PHONY: all compdb clean format check-format
+.PHONY: all 16k compdb clean format check-format
 
 all: check_symbol
 	$(MAKE) -C $(KDIR) $(KBUILD_ARGS) modules compile_commands.json -j$(shell nproc)
+	./check_symbol $(ODIR)/kernelsu.ko $(KDIR)/vmlinux
+
+# A module only works on kernels with the page size it was built for, and the
+# KDIRs shipped with ddk are 4K.
+16k: check_symbol
+	SRC=$(realpath $(KDIR)/source) KDIR=$(KDIR)-16k $(MDIR)/tools/prepare-ddk-16k.sh
+	$(MAKE) -C $(KDIR)-16k $(KBUILD_ARGS) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 modules -j$(shell nproc)
 	./check_symbol $(ODIR)/kernelsu.ko $(KDIR)/vmlinux
 
 compdb:
