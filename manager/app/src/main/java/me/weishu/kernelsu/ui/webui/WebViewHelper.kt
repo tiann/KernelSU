@@ -18,6 +18,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -36,6 +38,19 @@ private const val WEB_DOMAIN = "mui.kernelsu.org"
 private const val KSU_SCHEME = "ksu"
 private const val ICON_HOST = "icon"
 private const val INTERNAL_BLOB_DOWNLOAD_HOST = "blob-download.kernelsu.internal"
+
+// WebView keeps weak references to JS wrappers returned by bridge methods.
+// Root only the singletons on the current window, before any module script runs.
+private const val RETAIN_BRIDGE_WRAPPERS = """
+    (() => {
+        const ksu = window.ksu;
+        if (!ksu) return;
+        const io = ksu.io();
+        Object.defineProperty(window, Symbol(), {
+            value: [io, ksu.pm(), io?.FileInputStream(), io?.FileOutputStream(), io?.RandomAccessFile()]
+        });
+    })();
+"""
 
 private fun loadDownloadJs(context: Context): String {
     return context.assets.open("webview/download.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -213,6 +228,13 @@ internal suspend fun prepareWebView(
             webUIState.webView = webView
             webView.addJavascriptInterface(webviewInterface, "ksu")
             webView.addJavascriptInterface(downloadInterface, "ksu_download")
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    RETAIN_BRIDGE_WRAPPERS,
+                    setOf("https://$WEB_DOMAIN"),
+                )
+            }
             webView.setDownloadListener { url, _, _, _, _ ->
                 if (Uri.parse(url).host != INTERNAL_BLOB_DOWNLOAD_HOST) {
                     downloadInterface.openExternal(url)
