@@ -39,8 +39,7 @@ private const val KSU_SCHEME = "ksu"
 private const val ICON_HOST = "icon"
 private const val INTERNAL_BLOB_DOWNLOAD_HOST = "blob-download.kernelsu.internal"
 
-// WebView keeps weak references to JS wrappers returned by bridge methods.
-// Root only the singletons on the current window, before any module script runs.
+// Workaround: https://chromium-review.googlesource.com/c/chromium/src/+/9053421
 private const val RETAIN_BRIDGE_WRAPPERS = """
     (() => {
         const ksu = window.ksu;
