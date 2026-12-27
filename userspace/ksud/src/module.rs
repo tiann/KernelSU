@@ -16,7 +16,7 @@ use regex_lite::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
     env::var as env_var,
-    fs::{File, Permissions, canonicalize, remove_dir_all, set_permissions},
+    fs::{DirBuilder, File, Permissions, canonicalize, remove_dir_all, set_permissions},
     io::Cursor,
     path::{Path, PathBuf},
     process::Command,
@@ -31,18 +31,10 @@ use zip_extensions::inflate::zip_extract::zip_extract_file_to_memory;
 
 use crate::defs::{MODULE_DIR, MODULE_UPDATE_DIR, UPDATE_FILE_NAME};
 use crate::module::ModuleType::{Active, All};
-use std::os::unix::{prelude::PermissionsExt, process::CommandExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 
 const INSTALLER_CONTENT: &str = include_str!("./installer.sh");
-pub const MODULE_DIR_MODE: u32 = 0o755;
-
-pub fn sanitize_module_dirs() {
-    for dir in [defs::MODULE_DIR, defs::MODULE_UPDATE_DIR] {
-        if let Err(e) = ensure_existing_dir_mode(dir, MODULE_DIR_MODE) {
-            warn!("Failed to sanitize {dir} permissions: {e:#}");
-        }
-    }
-}
 const INSTALL_MODULE_SCRIPT: &str = concatcp!(
     INSTALLER_CONTENT,
     "\n",
@@ -657,6 +649,37 @@ pub fn regenerate_preinit() -> Result<()> {
     rc.and(preinit)
 }
 
+fn ensure_module_dir(dir: &str) -> Result<()> {
+    const MODE: u32 = 0o755;
+
+    // A trailing slash would follow a directory symlink even with O_NOFOLLOW
+    let dir = dir.trim_end_matches('/');
+    DirBuilder::new()
+        .recursive(true)
+        .mode(MODE)
+        .create(dir)
+        .with_context(|| format!("Failed to create {dir}"))?;
+
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+        .with_context(|| format!("Failed to open {dir}"))?;
+    if file.metadata()?.permissions().mode() & 0o7777 != MODE {
+        file.set_permissions(Permissions::from_mode(MODE))
+            .with_context(|| format!("Failed to chmod {dir}"))?;
+    }
+    Ok(())
+}
+
+pub fn init_module_dirs() {
+    for dir in [MODULE_DIR, MODULE_UPDATE_DIR] {
+        if let Err(e) = ensure_module_dir(dir) {
+            warn!("{e:#}");
+        }
+    }
+}
+
 pub fn handle_updated_modules() -> Result<()> {
     let modules_root = Path::new(MODULE_DIR);
     foreach_module(ModuleType::Updated, |updated_module| {
@@ -665,7 +688,6 @@ pub fn handle_updated_modules() -> Result<()> {
         }
 
         if let Some(name) = updated_module.file_name() {
-            ensure_dir_mode(modules_root, MODULE_DIR_MODE)?;
             let module_dir = modules_root.join(name);
             let mut disabled = false;
             let mut removed = false;
@@ -792,10 +814,10 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         humansize::format_size(zip_uncompressed_size, humansize::DECIMAL)
     );
 
-    // Ensure module directory exists and set SELinux context
-    ensure_dir_mode(defs::MODULE_UPDATE_DIR, MODULE_DIR_MODE)?;
+    // Ensure module directories exist and set SELinux context
+    ensure_module_dir(defs::MODULE_DIR)?;
+    ensure_module_dir(defs::MODULE_UPDATE_DIR)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
-    ensure_existing_dir_mode(defs::MODULE_DIR, MODULE_DIR_MODE)?;
 
     // Prepare target directory
     println!("- Installing to {}", updated_dir.display());
@@ -829,7 +851,6 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         return Ok(module_id.to_owned());
     }
 
-    ensure_dir_mode(MODULE_DIR, MODULE_DIR_MODE)?;
     let module_dir = Path::new(MODULE_DIR).join(module_id);
     // A metamodule doing its own hot install may have moved the marker into the live dir
     std::fs::remove_file(module_dir.join(defs::HOT_INSTALL_MARKER)).ok();
