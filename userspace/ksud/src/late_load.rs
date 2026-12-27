@@ -84,6 +84,7 @@ pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Res
 
     utils::install(None, None).context("Failed to install ksud")?;
 
+    crate::module::ensure_module_root();
     crate::hot_install::clean_trash();
 
     // 5. Handle module updates

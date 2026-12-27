@@ -648,6 +648,21 @@ pub fn regenerate_preinit() -> Result<()> {
     rc.and(preinit)
 }
 
+fn ensure_module_dir(dir: &str) -> Result<()> {
+    use rustix::fs::{Mode, mkdir};
+
+    match mkdir(dir, Mode::from_raw_mode(0o755)) {
+        Err(rustix::io::Errno::EXIST) if Path::new(dir).is_dir() => Ok(()),
+        result => result.with_context(|| format!("Failed to create {dir}")),
+    }
+}
+
+pub fn ensure_module_root() {
+    if let Err(e) = ensure_module_dir(MODULE_DIR) {
+        warn!("{e:#}");
+    }
+}
+
 pub fn handle_updated_modules() -> Result<()> {
     let modules_root = Path::new(MODULE_DIR);
     foreach_module(ModuleType::Updated, |updated_module| {
@@ -782,8 +797,9 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         humansize::format_size(zip_uncompressed_size, humansize::DECIMAL)
     );
 
-    // Ensure module directory exists and set SELinux context
-    ensure_dir_exists(defs::MODULE_UPDATE_DIR)?;
+    // Ensure module directories exist and set SELinux context
+    ensure_module_dir(defs::MODULE_DIR)?;
+    ensure_module_dir(defs::MODULE_UPDATE_DIR)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
 
     // Prepare target directory
