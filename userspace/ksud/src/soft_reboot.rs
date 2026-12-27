@@ -3,7 +3,6 @@ use std::{
     io::Write,
     os::fd::{AsRawFd, OwnedFd},
     process::{Child, Command},
-    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -153,20 +152,6 @@ fn wait_for_boot_completed() -> Result<()> {
     Ok(())
 }
 
-/// Flush dirty pages in a child process, so stuck storage cannot block the soft reboot.
-fn sync_filesystems() -> Result<()> {
-    let deadline = Instant::now() + defs::SYNC_TIMEOUT;
-    let mut child = Command::new("sync").spawn()?;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            ensure!(status.success(), "sync exited with status: {status}");
-            return Ok(());
-        }
-        ensure!(Instant::now() < deadline, "timed out waiting for sync");
-        sleep(Duration::from_millis(10));
-    }
-}
-
 pub fn soft_reboot() -> Result<()> {
     // check it avoid user click "soft_reboot" in manager when version mismatch
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
@@ -186,9 +171,7 @@ pub fn soft_reboot() -> Result<()> {
     }
 
     info!("sync");
-    if let Err(e) = sync_filesystems() {
-        warn!("sync failed: {e:#}");
-    }
+    rustix::fs::sync();
 
     run_stage(
         "emulated-soft-reboot",
