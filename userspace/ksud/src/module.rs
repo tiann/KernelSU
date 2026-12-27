@@ -16,7 +16,7 @@ use regex_lite::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
     env::var as env_var,
-    fs::{File, Permissions, canonicalize, remove_dir_all, set_permissions},
+    fs::{DirBuilder, File, Permissions, canonicalize, remove_dir_all, set_permissions},
     io::Cursor,
     path::{Path, PathBuf},
     process::Command,
@@ -31,7 +31,8 @@ use zip_extensions::inflate::zip_extract::zip_extract_file_to_memory;
 
 use crate::defs::{MODULE_DIR, MODULE_UPDATE_DIR, UPDATE_FILE_NAME};
 use crate::module::ModuleType::{Active, All};
-use std::os::unix::{prelude::PermissionsExt, process::CommandExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 
 const INSTALLER_CONTENT: &str = include_str!("./installer.sh");
 const INSTALL_MODULE_SCRIPT: &str = concatcp!(
@@ -649,12 +650,11 @@ pub fn regenerate_preinit() -> Result<()> {
 }
 
 fn ensure_module_dir(dir: &str) -> Result<()> {
-    use rustix::fs::{Mode, mkdir};
-
-    match mkdir(dir, Mode::from_raw_mode(0o755)) {
-        Err(rustix::io::Errno::EXIST) if Path::new(dir).is_dir() => Ok(()),
-        result => result.with_context(|| format!("Failed to create {dir}")),
-    }
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(dir)
+        .with_context(|| format!("Failed to create {dir}"))
 }
 
 pub fn ensure_module_root() {
