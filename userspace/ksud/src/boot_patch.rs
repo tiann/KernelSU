@@ -288,20 +288,31 @@ mod android {
         use crate::defs::ADB_DIR;
         let status = Command::new(BOOTCTL_PATH).arg("hal-info").status()?;
         if !status.success() {
+            eprintln!(
+                "Warning: bootctl hal-info failed ({status}), skipping post-OTA slot switch"
+            );
             return Ok(());
         }
 
-        let current_slot = Command::new(BOOTCTL_PATH)
+        let output = Command::new(BOOTCTL_PATH)
             .arg("get-current-slot")
-            .output()?
-            .stdout;
-        let current_slot = String::from_utf8(current_slot)?;
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "bootctl get-current-slot failed ({})",
+            output.status
+        );
+        let current_slot = String::from_utf8(output.stdout)?;
         let current_slot = current_slot.trim();
-        let target_slot = i32::from(current_slot == "0");
+        let target_slot = i32::from(current_slot == "0").to_string();
 
-        Command::new(BOOTCTL_PATH)
-            .arg(format!("set-active-boot-slot {target_slot}"))
+        let status = Command::new(BOOTCTL_PATH)
+            .args(["set-active-boot-slot", &target_slot])
             .status()?;
+        ensure!(
+            status.success(),
+            "bootctl set-active-boot-slot {target_slot} failed ({status})"
+        );
 
         let post_fs_data = Path::new(ADB_DIR).join("post-fs-data.d");
         utils::ensure_dir_exists(&post_fs_data)?;
