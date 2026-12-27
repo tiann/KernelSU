@@ -3,12 +3,13 @@ use rustix::fs::{Mode, OFlags, open};
 use rustix::process::setpgid;
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
 use std::{
-    ffi::{CStr, CString, c_char, c_void},
-    fs::{File, OpenOptions, create_dir_all, remove_file, write},
+    ffi::{CStr, CString, OsStr, c_char, c_void},
+    fs::{DirBuilder, File, OpenOptions, create_dir_all, remove_file, write},
     io::{
         ErrorKind::{AlreadyExists, NotFound},
         Write,
     },
+    os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::Path,
     process::Command,
 };
@@ -75,6 +76,70 @@ pub fn ensure_file_exists<T: AsRef<Path>>(file: T) -> Result<()> {
             }
         }
     }
+}
+
+fn trim_trailing_slashes(path: &Path) -> &Path {
+    let bytes = path.as_os_str().as_bytes();
+    let mut end = bytes.len();
+    while end > 1 && bytes[end - 1] == b'/' {
+        end -= 1;
+    }
+    Path::new(OsStr::from_bytes(&bytes[..end]))
+}
+
+fn enforce_open_dir_mode(path: &Path, fd: rustix::fd::OwnedFd, mode: u32) -> Result<()> {
+    let file = File::from(fd);
+    let current = file
+        .metadata()
+        .with_context(|| format!("failed to stat {}", path.display()))?
+        .permissions()
+        .mode()
+        & 0o7777;
+    if current != mode {
+        file.set_permissions(Permissions::from_mode(mode))
+            .with_context(|| {
+                format!(
+                    "failed to chmod {} from {current:04o} to {mode:04o}",
+                    path.display()
+                )
+            })?;
+        log::info!("chmod {} {current:04o} -> {mode:04o}", path.display());
+    }
+    Ok(())
+}
+
+pub fn ensure_existing_dir_mode<T: AsRef<Path>>(dir: T, mode: u32) -> Result<()> {
+    let path = trim_trailing_slashes(dir.as_ref());
+    let fd = match open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        std::result::Result::Ok(fd) => fd,
+        Err(rustix::io::Errno::NOENT) => return Ok(()),
+        Err(err) => {
+            return Err(Error::from(std::io::Error::from(err)))
+                .with_context(|| format!("{} is not a regular directory", path.display()));
+        }
+    };
+    enforce_open_dir_mode(path, fd, mode)
+}
+
+pub fn ensure_dir_mode<T: AsRef<Path>>(dir: T, mode: u32) -> Result<()> {
+    let path = trim_trailing_slashes(dir.as_ref());
+    DirBuilder::new()
+        .recursive(true)
+        .mode(mode)
+        .create(path)
+        .with_context(|| format!("failed to create {}", path.display()))?;
+    let fd = open(
+        path,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(std::io::Error::from)
+    .with_context(|| format!("{} is not a regular directory", path.display()))?;
+    enforce_open_dir_mode(path, fd, mode)
 }
 
 pub fn ensure_dir_exists<T: AsRef<Path>>(dir: T) -> Result<()> {

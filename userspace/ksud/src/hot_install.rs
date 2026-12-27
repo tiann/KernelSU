@@ -10,7 +10,7 @@ use crate::{
     assets, defs,
     module::{ScriptWait, exec_script_with},
     sepolicy,
-    utils::{ensure_dir_exists, is_safe_mode, switch_mnt_ns},
+    utils::{ensure_dir_exists, ensure_dir_mode, is_safe_mode, switch_mnt_ns},
 };
 
 use anyhow::{Context, Result, bail};
@@ -95,6 +95,7 @@ fn stash(live_dir: &Path, module_id: &str) -> Result<PathBuf> {
 }
 
 fn swap(module_id: &str) -> Result<()> {
+    ensure_dir_mode(defs::MODULE_DIR, crate::module::MODULE_DIR_MODE)?;
     let staged_dir = Path::new(defs::MODULE_UPDATE_DIR).join(module_id);
     let live_dir = Path::new(defs::MODULE_DIR).join(module_id);
 

@@ -34,6 +34,15 @@ use crate::module::ModuleType::{Active, All};
 use std::os::unix::{prelude::PermissionsExt, process::CommandExt};
 
 const INSTALLER_CONTENT: &str = include_str!("./installer.sh");
+pub const MODULE_DIR_MODE: u32 = 0o755;
+
+pub fn sanitize_module_dirs() {
+    for dir in [defs::MODULE_DIR, defs::MODULE_UPDATE_DIR] {
+        if let Err(e) = ensure_existing_dir_mode(dir, MODULE_DIR_MODE) {
+            warn!("Failed to sanitize {dir} permissions: {e:#}");
+        }
+    }
+}
 const INSTALL_MODULE_SCRIPT: &str = concatcp!(
     INSTALLER_CONTENT,
     "\n",
@@ -656,6 +665,7 @@ pub fn handle_updated_modules() -> Result<()> {
         }
 
         if let Some(name) = updated_module.file_name() {
+            ensure_dir_mode(modules_root, MODULE_DIR_MODE)?;
             let module_dir = modules_root.join(name);
             let mut disabled = false;
             let mut removed = false;
@@ -783,8 +793,9 @@ fn install_module_to_system(zip: &str) -> Result<String> {
     );
 
     // Ensure module directory exists and set SELinux context
-    ensure_dir_exists(defs::MODULE_UPDATE_DIR)?;
+    ensure_dir_mode(defs::MODULE_UPDATE_DIR, MODULE_DIR_MODE)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
+    ensure_existing_dir_mode(defs::MODULE_DIR, MODULE_DIR_MODE)?;
 
     // Prepare target directory
     println!("- Installing to {}", updated_dir.display());
@@ -818,6 +829,7 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         return Ok(module_id.to_owned());
     }
 
+    ensure_dir_mode(MODULE_DIR, MODULE_DIR_MODE)?;
     let module_dir = Path::new(MODULE_DIR).join(module_id);
     // A metamodule doing its own hot install may have moved the marker into the live dir
     std::fs::remove_file(module_dir.join(defs::HOT_INSTALL_MARKER)).ok();
