@@ -184,6 +184,12 @@ pub fn soft_reboot() -> Result<()> {
     if let Err(e) = reset_boot_completed() {
         warn!("reset boot completed failed: {e}");
     }
+
+    info!("sync");
+    if let Err(e) = sync_filesystems() {
+        warn!("sync failed: {e:#}");
+    }
+
     run_stage(
         "emulated-soft-reboot",
         ScriptWait::Until(Instant::now() + defs::EMULATED_SOFT_REBOOT_TIMEOUT),
@@ -218,12 +224,6 @@ pub fn soft_reboot() -> Result<()> {
         && let Err(error) = waitsys.wait_for_signal(2, defs::WAITSYS_STOP_TIMEOUT)
     {
         warn!("waitsys failed while waiting for services to stop: {error:#}");
-    }
-
-    // Services no longer write, and no updated module has been loaded yet.
-    info!("sync");
-    if let Err(e) = sync_filesystems() {
-        warn!("sync failed: {e:#}");
     }
     terminate_waitsys(&mut waitsys);
 
