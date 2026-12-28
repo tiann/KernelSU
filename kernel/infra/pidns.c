@@ -3,6 +3,7 @@
 #include <linux/moduleparam.h>
 #include <linux/pid.h>
 #include <linux/pid_namespace.h>
+#include <linux/proc_ns.h>
 #include <linux/rcupdate.h>
 #include <linux/sched.h>
 #include <linux/sched/task.h>
@@ -12,7 +13,6 @@
 
 #include "klog.h" // IWYU pragma: keep
 #include "infra/pidns.h"
-#include "infra/symbol_resolver.h"
 #include "selinux/selinux.h"
 
 enum ksu_pidns_mode {
@@ -54,17 +54,22 @@ bool ksu_pidns_child_only __read_mostly;
 static DEFINE_SPINLOCK(ksu_pidns_lock);
 static bool ksu_pidns_bound;
 
-// Built without CONFIG_PID_NS (GKI headers), get_pid_ns() and put_pid_ns() are
-// empty inlines even when the running kernel has child namespaces. Take the
-// reference like the kernel's get_pid_ns() and drop it through the kernel's own
-// put_pid_ns(), which exists exactly when CONFIG_PID_NS does.
-static void (*ksu_put_pid_ns)(struct pid_namespace *ns) __read_mostly;
-
-static struct pid_namespace *ksu_pin_pidns(struct pid_namespace *ns)
+// Pin the caller's pid namespace through the kernel's pid namespace operations,
+// i.e. its own get_pid_ns()/put_pid_ns(). Built without CONFIG_PID_NS (GKI
+// headers) those are empty inlines, and the reference count itself changed form
+// across kernel versions. The operations exist exactly when the running kernel
+// has child pid namespaces.
+static struct pid_namespace *ksu_pin_current_pidns(void)
 {
-    if (ns != &init_pid_ns)
-        refcount_inc(&ns->ns.count);
-    return ns;
+    const struct proc_ns_operations *ops = READ_ONCE(init_pid_ns.ns.ops);
+    struct ns_common *ns = ops ? ops->get(current) : NULL;
+
+    return ns ? container_of(ns, struct pid_namespace, ns) : NULL;
+}
+
+static void ksu_unpin_pidns(struct pid_namespace *ns)
+{
+    init_pid_ns.ns.ops->put(&ns->ns);
 }
 
 // Only a pid namespace owned by the initial user namespace can be Android's.
@@ -76,9 +81,11 @@ static bool ksu_pidns_owned_by_host(struct pid_namespace *ns)
     return ns == &init_pid_ns || ns->user_ns == &init_user_ns;
 }
 
-// Decide Android's namespace once. Returns true if this call decided it.
+// Decide Android's namespace once: the initial one or the caller's own pid
+// namespace. Returns true if this call decided it.
 static bool ksu_pidns_bind(struct pid_namespace *ns, const char *why)
 {
+    struct pid_namespace *pinned = NULL;
     bool decided = false;
 
     if (!ksu_pidns_owned_by_host(ns)) {
@@ -86,16 +93,29 @@ static bool ksu_pidns_bind(struct pid_namespace *ns, const char *why)
         return false;
     }
 
+    if (ns != &init_pid_ns) {
+        pinned = ksu_pin_current_pidns();
+        if (pinned != ns) {
+            if (pinned)
+                ksu_unpin_pidns(pinned);
+            return false;
+        }
+    }
+
     spin_lock(&ksu_pidns_lock);
     if (!ksu_pidns_bound) {
         // Published before the flag: whoever sees the flag sees the namespace
-        if (ns != &init_pid_ns)
-            smp_store_release(&ksu_android_pidns_ptr, ksu_pin_pidns(ns));
+        if (pinned) {
+            smp_store_release(&ksu_android_pidns_ptr, pinned);
+            pinned = NULL;
+        }
         smp_store_release(&ksu_pidns_bound, true);
         decided = true;
     }
     spin_unlock(&ksu_pidns_lock);
 
+    if (pinned)
+        ksu_unpin_pidns(pinned);
     if (!decided)
         return false;
 
@@ -208,9 +228,6 @@ void __init ksu_pidns_init(bool late_load)
         ksu_pidns_bind(&init_pid_ns, "no CONFIG_PID_NS");
         return;
     }
-    ksu_put_pid_ns = (void *)find_kernel_symbol_exact("put_pid_ns");
-    if (!ksu_put_pid_ns)
-        pr_warn("pidns: put_pid_ns not found, a pinned namespace stays referenced\n");
 
     switch (ksu_pidns_mode) {
     case KSU_PIDNS_INIT:
@@ -260,6 +277,6 @@ void __exit ksu_pidns_exit(void)
     // All hooks and deferred work are gone by now, nothing reads it anymore
     struct pid_namespace *ns = xchg(&ksu_android_pidns_ptr, &init_pid_ns);
 
-    if (ns != &init_pid_ns && ksu_put_pid_ns)
-        ksu_put_pid_ns(ns);
+    if (ns != &init_pid_ns)
+        ksu_unpin_pidns(ns);
 }
