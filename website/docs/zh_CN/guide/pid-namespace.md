@@ -2,7 +2,7 @@
 
 在手机或虚拟机上，Android 的 `init` 是整个系统的 pid 1。容器宿主也可以把 Android 的 `/init` 作为子 PID 命名空间的 pid 1 启动（`clone(CLONE_NEWPID | ...)`），宿主自己的守护进程仍是全局 pid 1。KernelSU 支持这两种布局：KernelSU 所说的 “init” 都指 Android 的 init，Android PID 命名空间之外的进程（宿主）完全不会被当作 Android。
 
-这需要内核启用 `CONFIG_PID_NS=y`。原版 GKI 内核未启用该选项，对其没有任何影响。
+这需要运行中的内核启用 `CONFIG_PID_NS=y`。KernelSU 在加载时检测该能力，因此按 GKI KMI 编译的 LKM 也可用于启用了它的兼容内核。原版 GKI 内核未启用该选项，对其没有任何影响。
 
 ## `pidns` 参数
 

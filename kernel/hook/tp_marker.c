@@ -10,7 +10,7 @@
 #include "policy/allowlist.h"
 #include "selinux/selinux.h"
 
-#if defined(CONFIG_PID_NS) && defined(CONFIG_TRACEPOINTS)
+#ifdef CONFIG_TRACEPOINTS
 #include <trace/events/sched.h>
 #endif
 
@@ -133,7 +133,7 @@ void ksu_mark_running_process(void)
     ksu_tp_marker_unlock(&flags);
 }
 
-#if defined(CONFIG_PID_NS) && defined(CONFIG_TRACEPOINTS)
+#ifdef CONFIG_TRACEPOINTS
 /*
  * Until Android's pid namespace is decided, mark every task that starts as pid
  * 1 of a new namespace. A container host may spawn Android's init from a

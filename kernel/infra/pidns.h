@@ -16,14 +16,24 @@
  * Android's namespace is &init_pid_ns until it is decided, and it is decided
  * once: at load time when the loader runs inside Android, otherwise on the
  * first selinux_setup/second_stage exec of Android's init. A child namespace
- * stays pinned with get_pid_ns() until the module exits. Without
- * CONFIG_PID_NS there are no child namespaces and every helper here reduces to
- * the plain global pid checks.
+ * stays pinned until the module exits.
+ *
+ * Child namespaces need CONFIG_PID_NS in the running kernel. That is checked
+ * at load time rather than at build time, because a GKI/DDK build sees the GKI
+ * configuration (no CONFIG_PID_NS) while a container host's kernel enables it.
+ * Without it Android's namespace is decided as the initial one and every
+ * helper here reduces to the plain global pid checks.
  */
 
-#ifdef CONFIG_PID_NS
 extern struct pid_namespace *ksu_android_pidns_ptr;
 extern bool ksu_pidns_child_only;
+
+// The running kernel has CONFIG_PID_NS: only then does init_pid_ns get its
+// proc ns operations
+static inline bool ksu_kernel_has_pidns(void)
+{
+    return READ_ONCE(init_pid_ns.ns.ops) != NULL;
+}
 
 static inline struct pid_namespace *ksu_android_pidns(void)
 {
@@ -37,17 +47,6 @@ static inline bool ksu_pidns_excludes_init_ns(void)
 {
     return READ_ONCE(ksu_pidns_child_only);
 }
-#else
-static inline struct pid_namespace *ksu_android_pidns(void)
-{
-    return &init_pid_ns;
-}
-
-static inline bool ksu_pidns_excludes_init_ns(void)
-{
-    return false;
-}
-#endif
 
 static inline bool ksu_android_in_child_pidns(void)
 {

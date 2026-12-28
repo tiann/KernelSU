@@ -6,7 +6,7 @@ description: How KernelSU supports Android running as pid 1 of a child PID names
 
 On a phone or a VM, Android's `init` is pid 1 of the whole system. A container host can instead start Android's `/init` as pid 1 of a child PID namespace (`clone(CLONE_NEWPID | ...)`), while the host's own daemon stays global pid 1. KernelSU supports both layouts: whatever it calls "init" is Android's init, and processes outside Android's PID namespace (the host) are not treated as Android at all.
 
-This needs a kernel built with `CONFIG_PID_NS=y`. Stock GKI kernels have it disabled, and nothing changes for them.
+This needs a running kernel with `CONFIG_PID_NS=y`. KernelSU detects it at load time, so the LKM built for a GKI KMI also works on a compatible kernel that enables it. Stock GKI kernels have it disabled, and nothing changes for them.
 
 ## The `pidns` parameter
 

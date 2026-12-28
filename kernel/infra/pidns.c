@@ -11,6 +11,7 @@
 
 #include "klog.h" // IWYU pragma: keep
 #include "infra/pidns.h"
+#include "infra/symbol_resolver.h"
 #include "selinux/selinux.h"
 
 enum ksu_pidns_mode {
@@ -46,12 +47,24 @@ static const struct kernel_param_ops ksu_pidns_mode_ops = {
 };
 module_param_cb(pidns, &ksu_pidns_mode_ops, &ksu_pidns_mode, 0);
 
-#ifdef CONFIG_PID_NS
 struct pid_namespace *ksu_android_pidns_ptr __read_mostly = &init_pid_ns;
 bool ksu_pidns_child_only __read_mostly;
 
 static DEFINE_SPINLOCK(ksu_pidns_lock);
 static bool ksu_pidns_bound;
+
+// Built without CONFIG_PID_NS (GKI headers), get_pid_ns() and put_pid_ns() are
+// empty inlines even when the running kernel has child namespaces. Take the
+// reference like the kernel's get_pid_ns() and drop it through the kernel's own
+// put_pid_ns(), which exists exactly when CONFIG_PID_NS does.
+static void (*ksu_put_pid_ns)(struct pid_namespace *ns) __read_mostly;
+
+static struct pid_namespace *ksu_pin_pidns(struct pid_namespace *ns)
+{
+    if (ns != &init_pid_ns)
+        refcount_inc(&ns->ns.count);
+    return ns;
+}
 
 // Decide Android's namespace once. Returns true if this call decided it.
 static bool ksu_pidns_bind(struct pid_namespace *ns, const char *why)
@@ -62,7 +75,7 @@ static bool ksu_pidns_bind(struct pid_namespace *ns, const char *why)
     if (!ksu_pidns_bound) {
         // Published before the flag: whoever sees the flag sees the namespace
         if (ns != &init_pid_ns)
-            smp_store_release(&ksu_android_pidns_ptr, get_pid_ns(ns));
+            smp_store_release(&ksu_android_pidns_ptr, ksu_pin_pidns(ns));
         smp_store_release(&ksu_pidns_bound, true);
         decided = true;
     }
@@ -131,6 +144,8 @@ bool __init ksu_pidns_is_late_load(void)
 {
     struct pid_namespace *ns = task_active_pid_ns(current);
 
+    if (!ksu_kernel_has_pidns())
+        return current->pid != 1;
     if (ns != &init_pid_ns && ksu_pidns_mode != KSU_PIDNS_INIT)
         return task_pid_nr_ns(current, ns) != 1;
     if (ns == &init_pid_ns && ksu_pidns_mode == KSU_PIDNS_CHILD)
@@ -165,6 +180,16 @@ void __init ksu_pidns_init(bool late_load)
     struct pid_namespace *ns = task_active_pid_ns(current);
 
     pr_info("pidns: mode %s\n", ksu_pidns_mode_names[ksu_pidns_mode]);
+
+    if (!ksu_kernel_has_pidns()) {
+        if (ksu_pidns_mode == KSU_PIDNS_CHILD)
+            pr_warn("pidns: kernel has no CONFIG_PID_NS, ignoring pidns=child\n");
+        ksu_pidns_bind(&init_pid_ns, "no CONFIG_PID_NS");
+        return;
+    }
+    ksu_put_pid_ns = (void *)find_kernel_symbol_exact("put_pid_ns");
+    if (!ksu_put_pid_ns)
+        pr_warn("pidns: put_pid_ns not found, a pinned namespace stays referenced\n");
 
     switch (ksu_pidns_mode) {
     case KSU_PIDNS_INIT:
@@ -212,50 +237,8 @@ struct task_struct *ksu_get_android_init(void)
 void __exit ksu_pidns_exit(void)
 {
     // All hooks and deferred work are gone by now, nothing reads it anymore
-    put_pid_ns(xchg(&ksu_android_pidns_ptr, &init_pid_ns));
+    struct pid_namespace *ns = xchg(&ksu_android_pidns_ptr, &init_pid_ns);
+
+    if (ns != &init_pid_ns && ksu_put_pid_ns)
+        ksu_put_pid_ns(ns);
 }
-
-#else /* !CONFIG_PID_NS */
-
-bool ksu_pidns_decided(void)
-{
-    return true;
-}
-
-bool ksu_pidns_may_be_android_init(struct task_struct *t)
-{
-    return t->pid == 1;
-}
-
-bool ksu_pidns_handle_init_exec(void)
-{
-    return false;
-}
-
-bool __init ksu_pidns_is_late_load(void)
-{
-    return current->pid != 1;
-}
-
-void __init ksu_pidns_init(bool late_load)
-{
-    if (ksu_pidns_mode == KSU_PIDNS_CHILD)
-        pr_warn("pidns: kernel has no CONFIG_PID_NS, ignoring pidns=child\n");
-}
-
-struct task_struct *ksu_get_android_init(void)
-{
-    struct task_struct *t;
-
-    rcu_read_lock();
-    t = get_pid_task(find_pid_ns(1, &init_pid_ns), PIDTYPE_PID);
-    rcu_read_unlock();
-
-    return t;
-}
-
-void __exit ksu_pidns_exit(void)
-{
-}
-
-#endif /* CONFIG_PID_NS */
