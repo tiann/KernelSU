@@ -149,7 +149,11 @@ static void ksu_pidns_fork_probe(void *data, struct task_struct *parent, struct 
         return;
 
     ksu_tp_marker_lock(&flags);
-    ksu_mark_task(child, true);
+    // Recheck under the lock the decided sweep takes: unregistering this probe
+    // does not wait for running callbacks, and once Android's namespace is
+    // decided only its init may still be marked
+    if (ksu_pidns_may_be_android_init(child))
+        ksu_mark_task(child, true);
     ksu_tp_marker_unlock(&flags);
 }
 

@@ -160,6 +160,8 @@ static long __nocfi ksu_syscall_dispatcher(const struct pt_regs *regs)
         ksu_syscall_hook_fn fn = READ_ONCE(syscall_hooks[orig_nr]);
         if (likely(fn))
             return fn(orig_nr, regs);
+        // A hook may have been removed after sys_enter selected this dispatcher
+        return ksu_syscall_table[orig_nr](regs);
     }
 
     return -ENOSYS;

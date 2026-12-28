@@ -21,6 +21,7 @@ Pass it like any other KernelSU parameter: `pidns=child` when loading the module
 ## Requirements and limits
 
 - Android's `/init` (or ksuinit) must be pid 1 of its namespace. An init shim such as `tini` in front of it is not supported.
+- Android's PID namespace must be owned by the initial user namespace, i.e. created by a privileged host rather than inside a user namespace. PID namespaces of rootless containers or unprivileged users are never taken as Android's.
 - Load KernelSU before the container starts, or late-load it from inside Android with ksud. With `pidns=child`, a load from any host process waits for Android's init; with `auto`, a load from a host process other than global pid 1 is taken as a late load, so use `child` on container hosts.
 - KernelSU handles one Android boot per load. After the container stops, unload the module and load it again before starting a new one (reboot the host for a built-in KernelSU). Until then KernelSU stays bound to the old namespace and leaves a new one alone.
 - Once Android's namespace is decided, host processes are not hooked and cannot get the KernelSU driver or use its ioctls. With `child`, nothing can until it is decided. A root profile with the global mount namespace joins Android init's mount namespace, never the host's.

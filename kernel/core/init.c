@@ -114,12 +114,6 @@ int __init kernelsu_init(void)
     }
 #endif
 
-#ifdef MODULE
-    ksu_late_loaded = ksu_pidns_is_late_load();
-#else
-    ksu_late_loaded = false;
-#endif
-
 #ifdef CONFIG_KSU_DEBUG
     pr_alert("*************************************************************");
     pr_alert("**     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE    **");
@@ -148,6 +142,14 @@ int __init kernelsu_init(void)
         ksu_cred = NULL;
         return ret;
     }
+
+    // After ksu_selinux_inode_init(): the check may look at global pid 1's
+    // SELinux domain
+#ifdef MODULE
+    ksu_late_loaded = ksu_pidns_is_late_load();
+#else
+    ksu_late_loaded = false;
+#endif
 
     // After the last failure return, as it may pin a namespace, and before
     // any hook: marking and init checks depend on Android's pid namespace

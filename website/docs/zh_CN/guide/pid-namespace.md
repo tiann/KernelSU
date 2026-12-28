@@ -17,6 +17,7 @@
 ## 要求与限制
 
 - Android 的 `/init`（或 ksuinit）必须是其命名空间的 pid 1，不支持在其前面套一层 `tini` 之类的 init shim。
+- Android 的 PID 命名空间必须归属于初始 user 命名空间，即由特权宿主创建，而不是在 user 命名空间内创建。rootless 容器或非特权用户创建的 PID 命名空间不会被识别为 Android 的命名空间。
 - 请在容器启动前加载 KernelSU，或在 Android 内部通过 ksud late load。使用 `pidns=child` 时，任何宿主进程加载都会等待 Android 的 init；使用 `auto` 时，由全局 pid 1 以外的宿主进程加载会被视为 late load，因此容器宿主请使用 `child`。
 - 每次加载 KernelSU 只处理一次 Android 启动。容器停止后，需先卸载模块并重新加载，再启动新的容器（内置 KernelSU 需重启宿主）。在此之前 KernelSU 仍绑定旧的命名空间，不会作用于新的命名空间。
 - Android 的命名空间确定之后，宿主进程不会被 hook，也无法获取 KernelSU 驱动或使用其 ioctl；使用 `child` 时，在确定之前任何进程都无法获取。使用全局挂载命名空间的 root profile 会进入 Android init 的挂载命名空间，而不是宿主的。

@@ -8,6 +8,7 @@
 #include <linux/sched/task.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
+#include <linux/user_namespace.h>
 
 #include "klog.h" // IWYU pragma: keep
 #include "infra/pidns.h"
@@ -66,10 +67,24 @@ static struct pid_namespace *ksu_pin_pidns(struct pid_namespace *ns)
     return ns;
 }
 
+// Only a pid namespace owned by the initial user namespace can be Android's.
+// Creating one takes CAP_SYS_ADMIN there, which a container host has; an
+// unprivileged user needs a user namespace of its own first, so its pid
+// namespaces can neither be marked as candidates nor be bound.
+static bool ksu_pidns_owned_by_host(struct pid_namespace *ns)
+{
+    return ns == &init_pid_ns || ns->user_ns == &init_user_ns;
+}
+
 // Decide Android's namespace once. Returns true if this call decided it.
 static bool ksu_pidns_bind(struct pid_namespace *ns, const char *why)
 {
     bool decided = false;
+
+    if (!ksu_pidns_owned_by_host(ns)) {
+        pr_warn("pidns: ignoring a pid namespace owned by a user namespace (%s)\n", why);
+        return false;
+    }
 
     spin_lock(&ksu_pidns_lock);
     if (!ksu_pidns_bound) {
@@ -101,7 +116,7 @@ static bool is_child_pidns_init(struct task_struct *t)
 {
     struct pid_namespace *ns = task_active_pid_ns(t);
 
-    return ns && ns != &init_pid_ns && task_pid_nr_ns(t, ns) == 1;
+    return ns && ns != &init_pid_ns && ksu_pidns_owned_by_host(ns) && task_pid_nr_ns(t, ns) == 1;
 }
 
 bool ksu_pidns_may_be_android_init(struct task_struct *t)
@@ -134,25 +149,6 @@ bool ksu_pidns_handle_init_exec(void)
     return ksu_pidns_bind(ns, "init exec");
 }
 
-/*
- * A load from pid 1 of the loader's namespace happens before Android's init
- * runs: ksuinit, or a container host that has yet to start Android. In child
- * mode the host may load the module from any of its processes, so only a
- * loader inside a child namespace (ksud in a running Android) is a late load.
- */
-bool __init ksu_pidns_is_late_load(void)
-{
-    struct pid_namespace *ns = task_active_pid_ns(current);
-
-    if (!ksu_kernel_has_pidns())
-        return current->pid != 1;
-    if (ns != &init_pid_ns && ksu_pidns_mode != KSU_PIDNS_INIT)
-        return task_pid_nr_ns(current, ns) != 1;
-    if (ns == &init_pid_ns && ksu_pidns_mode == KSU_PIDNS_CHILD)
-        return false;
-    return current->pid != 1;
-}
-
 // Global pid 1 already runs in init's SELinux domain, i.e. it is Android's
 // second stage init: a phone, maybe with the loader in a nested namespace or
 // init itself loading the module from init.rc. A container host is not.
@@ -173,6 +169,31 @@ static bool __init global_init_is_android(void)
     ret = is_init(cred);
     put_cred(cred);
     return ret;
+}
+
+/*
+ * A load from pid 1 of the loader's namespace happens before Android's init
+ * runs: ksuinit, or a container host that has yet to start Android. In child
+ * mode the host may load the module from any of its processes, so only a
+ * loader inside a child namespace (ksud in a running Android) is a late load.
+ * Called after ksu_selinux_inode_init(), global_init_is_android() needs it.
+ */
+bool __init ksu_pidns_is_late_load(void)
+{
+    struct pid_namespace *ns = task_active_pid_ns(current);
+
+    if (!ksu_kernel_has_pidns())
+        return current->pid != 1;
+    if (ns != &init_pid_ns && ksu_pidns_mode != KSU_PIDNS_INIT) {
+        // pid 1 of a nested namespace is ksuinit in a container only while
+        // Android has yet to run; on a booted phone it is a late load
+        if (ksu_pidns_mode == KSU_PIDNS_AUTO && global_init_is_android())
+            return true;
+        return task_pid_nr_ns(current, ns) != 1;
+    }
+    if (ns == &init_pid_ns && ksu_pidns_mode == KSU_PIDNS_CHILD)
+        return false;
+    return current->pid != 1;
 }
 
 void __init ksu_pidns_init(bool late_load)
