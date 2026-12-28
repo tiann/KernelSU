@@ -1031,6 +1031,7 @@ dependencies = [
  "jwalk",
  "ksuinit",
  "libc",
+ "libdeflater",
  "log",
  "memmap2",
  "nom 8.0.0",
@@ -1076,6 +1077,24 @@ checksum = "a5314d1d545fce0307c770d791adf20d997e0b63b64e1ffeed8a920e290eabe4"
 name = "libc"
 version = "0.2.189"
 source = "git+https://github.com/rust-lang/libc?rev=1a661633f11a261ff9c00b40875ef72f1cbec818#1a661633f11a261ff9c00b40875ef72f1cbec818"
+
+[[package]]
+name = "libdeflate-sys"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1be553e65dd566bc924b53a099b6ada959e724965b3599d4414f8e472ef393a0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "libdeflater"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5820a4ffd7233da18345b0e2e3566baaf126e05ca6a373036dd21299427ef6c9"
+dependencies = [
+ "libdeflate-sys",
+]
 
 [[package]]
 name = "libflate"

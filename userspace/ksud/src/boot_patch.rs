@@ -19,6 +19,8 @@ use regex_lite::Regex;
 use crate::assets;
 use crate::feature_id::{FeatureId, parse_feature_id};
 
+mod ramdisk_v0;
+
 #[cfg(target_os = "android")]
 mod android {
     use super::Result;
@@ -438,13 +440,17 @@ fn extract_ramdisk(ramdisk_image: &RamdiskImage) -> Result<(Cpio, Option<usize>)
     }
 }
 
-fn enforce_bootimage_version(boot: &BootImage<'_>) -> Result<()> {
+fn enforce_bootimage_version(boot: &BootImage<'_>) -> Result<bool> {
     if let BootImageVersion::Android(ver) = boot.get_header().get_version()
         && ver < 3
     {
-        bail!("bootimage version {ver} is not supported!")
+        ensure!(
+            ver == 0 && ramdisk_v0::standalone(boot),
+            "bootimage version {ver} is not supported!"
+        );
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 #[allow(clippy::struct_excessive_bools)]
@@ -786,7 +792,18 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         } else {
             BootImage::parse(&boot_image_data)?
         };
-        enforce_bootimage_version(&boot_image)?;
+        let standalone = enforce_bootimage_version(&boot_image)?;
+        if standalone {
+            ensure!(
+                !is_replace_kernel && cmdline.is_none(),
+                "RAM disk has no kernel"
+            );
+            #[cfg(target_os = "android")]
+            ensure!(
+                patch_file && !flash && !ota,
+                "Select a standalone ramdisk file"
+            );
+        }
 
         let mut patcher = BootImagePatchOption::new(&boot_image);
 
@@ -843,6 +860,10 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
                 println!("- No ramdisk, create by default");
                 (Cpio::new(), None)
             };
+
+        if standalone {
+            ramdisk_v0::validate_init(&cpio)?;
+        }
 
         if !no_install {
             ensure!(
@@ -925,16 +946,7 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         let mut new_cpio = Vec::<u8>::new();
         cpio.dump(&mut new_cpio)?;
 
-        if let Some(idx) = vendor_ramdisk_idx {
-            patcher.replace_vendor_ramdisk(idx, Box::new(Cursor::new(new_cpio)), false);
-        } else {
-            patcher.replace_ramdisk(Box::new(Cursor::new(new_cpio)), false);
-        }
-
-        println!("- Repacking boot image");
-        let mut new_boot_buf = Cursor::new(Vec::<u8>::with_capacity(boot_image.get_size()));
-        patcher.patch(&mut new_boot_buf)?;
-        let new_boot_bytes = new_boot_buf.into_inner();
+        let new_boot_bytes = repack(&boot_image, patcher, new_cpio, vendor_ramdisk_idx)?;
 
         // Free the source mmap so the boot partition is no longer mapped read-only,
         // otherwise some kernels reject the subsequent write.
@@ -1049,7 +1061,11 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
     println!("- Unpacking boot image");
     let bootimage_data = map_file(&boot_image_file)?;
     let boot_image = BootImage::parse(&bootimage_data)?;
-    enforce_bootimage_version(&boot_image)?;
+    let standalone = enforce_bootimage_version(&boot_image)?;
+    #[cfg(target_os = "android")]
+    if standalone {
+        ensure!(image_supplied && !flash, "Select a standalone ramdisk file");
+    }
 
     let (mut cpio, vendor_ramdisk_idx) =
         if let Some(ramdisk_image) = boot_image.get_blocks().get_ramdisk() {
@@ -1062,6 +1078,9 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
         cpio.exists("kernelsu.ko"),
         "boot image is not patched by KernelSU"
     );
+    if standalone {
+        ramdisk_v0::validate_init(&cpio)?;
+    }
 
     #[cfg(target_os = "android")]
     let mut stock_boot: Option<PathBuf> = None;
@@ -1147,6 +1166,12 @@ fn rebuild_without_ksu(
     vendor_ramdisk_idx: Option<usize>,
 ) -> Result<Vec<u8>> {
     println!("- Removing KernelSU from boot image");
+    if matches!(
+        boot_image.get_header().get_version(),
+        BootImageVersion::Android(0)
+    ) {
+        cpio.rm("ksu_config", false);
+    }
     cpio.rm("kernelsu.ko", false);
     if cpio.exists("init.real") {
         cpio.mv("init.real", "init")?;
@@ -1155,8 +1180,27 @@ fn rebuild_without_ksu(
     let mut new_cpio = Vec::<u8>::new();
     cpio.dump(&mut new_cpio)?;
 
+    repack(
+        boot_image,
+        BootImagePatchOption::new(boot_image),
+        new_cpio,
+        vendor_ramdisk_idx,
+    )
+}
+
+fn repack(
+    boot_image: &BootImage<'_>,
+    mut patcher: BootImagePatchOption<'_>,
+    new_cpio: Vec<u8>,
+    vendor_ramdisk_idx: Option<usize>,
+) -> Result<Vec<u8>> {
     println!("- Repacking boot image");
-    let mut patcher = BootImagePatchOption::new(boot_image);
+    if matches!(
+        boot_image.get_header().get_version(),
+        BootImageVersion::Android(0)
+    ) {
+        return ramdisk_v0::repack(boot_image, patcher, &new_cpio);
+    }
     if let Some(idx) = vendor_ramdisk_idx {
         patcher.replace_vendor_ramdisk(idx, Box::new(Cursor::new(new_cpio)), false);
     } else {
