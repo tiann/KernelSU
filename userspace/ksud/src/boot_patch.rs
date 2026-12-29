@@ -812,6 +812,12 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         #[cfg(target_os = "android")]
         println!("- Bootdevice: {}", boot_image_file.display());
 
+        #[cfg(target_os = "android")]
+        let selected_standalone_ramdisk = boot_image_file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == "ramdisk" || name.starts_with("ramdisk_"));
+
         // try extract bootctl/busybox
         #[cfg(target_os = "android")]
         let _ = assets::ensure_binaries(false);
@@ -832,8 +838,8 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             );
             #[cfg(target_os = "android")]
             ensure!(
-                patch_file && !flash && !ota,
-                "Select a standalone ramdisk file"
+                patch_file || (flash && selected_standalone_ramdisk && !ota),
+                "Select a standalone ramdisk file or explicitly flash the ramdisk partition"
             );
         }
 
