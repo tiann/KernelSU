@@ -105,4 +105,8 @@ Kanalımıza %2$s qoşulun</string>
     <string name="profile_flags_desc_no_new_privs">Bu root profili kontekstində KernelSU vasitəsilə əlavə səlahiyyət yüksəltməsinin qarşısını alır.</string>
     <string name="install_force_backup">Orijinal imic kimi yedəklə</string>
     <string name="install_force_backup_summary">Zəhmət olmasa seçdiyiniz boot imicinin orijinal imic olduğuna əmin olun</string>
+    <string name="settings_theme_pure_black">Tam qara fon</string>
+    <string name="settings_theme_pure_black_summary">Qaranlıq rejimdə tam qara fondan istifadə edin</string>
+    <string name="settings_theme_group_interface">İnterfeys</string>
+    <string name="settings_theme_group_navigation">Naviqasiya</string>
 </resources>

@@ -1,5 +1,7 @@
 package me.weishu.kernelsu.data.registry
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,13 +29,15 @@ class RegistryClientTest {
         val responses = HashMap<String, ArrayDeque<String>>()
         val calls = ArrayList<String>()
         var offline = false
+        var cancelledUrl: String? = null
 
         fun set(url: String, vararg bodies: String) {
             responses[url] = ArrayDeque(bodies.toList())
         }
 
-        override fun fetch(url: String): String {
+        override suspend fun fetch(url: String): String {
             calls += url
+            if (url == cancelledUrl) throw CancellationException("cancelled")
             if (offline) throw IOException("offline")
             val queue = responses[url] ?: throw IOException("HTTP 404 for $url")
             // Keep returning the last body once the queue is drained.
@@ -105,8 +109,14 @@ class RegistryClientTest {
     private fun client(fetcher: FakeFetcher, cache: RegistryCache = MemoryCache()) =
         RegistryClient(base, fetcher, cache)
 
+    private inline fun <reified T : Throwable> assertFetchThrows(block: () -> Unit): T {
+        val failure = runCatching(block).exceptionOrNull()
+        if (failure is T) return failure
+        throw AssertionError("Expected ${T::class.java.simpleName}", failure)
+    }
+
     @Test
-    fun loadsCatalogIgnoringUnknownFields() {
+    fun loadsCatalogIgnoringUnknownFields() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo"), summary("bar")))
@@ -118,20 +128,20 @@ class RegistryClientTest {
     }
 
     @Test
-    fun rejectsUnknownSchemaVersion() {
+    fun rejectsUnknownSchemaVersion() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1, schema = 2))
         f.set(listUrl, modules(b1, summary("foo")))
-        val e = assertThrows(UnsupportedSchemaException::class.java) { client(f).loadCatalog() }
+        val e = assertFetchThrows<UnsupportedSchemaException> { client(f).loadCatalog() }
         assertEquals(2, e.schemaVersion)
 
         f.set(indexUrl, index(b1))
         f.set(listUrl, """{"schemaVersion":"1","buildId":"$b1","modules":[]}""")
-        assertThrows(UnsupportedSchemaException::class.java) { client(f).loadCatalog() }
+        assertFetchThrows<UnsupportedSchemaException> { client(f).loadCatalog() }
     }
 
     @Test
-    fun dropsInvalidEntries() {
+    fun dropsInvalidEntries() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(
@@ -150,7 +160,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun listFromAnotherBuildIsRereadOnce() {
+    fun listFromAnotherBuildIsRereadOnce() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b2))
         f.set(listUrl, modules(b2, summary("foo")))
@@ -160,16 +170,16 @@ class RegistryClientTest {
     }
 
     @Test
-    fun persistentListMismatchFails() {
+    fun persistentListMismatchFails() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b2, summary("foo")))
-        assertThrows(BuildMismatchException::class.java) { client(f).loadCatalog() }
+        assertFetchThrows<BuildMismatchException> { client(f).loadCatalog() }
         assertEquals(2, f.count(indexUrl))
     }
 
     @Test
-    fun detailFromNewerBuildRefetchesIndexAndListOnce() {
+    fun detailFromNewerBuildRefetchesIndexAndListOnce() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b2))
         f.set(listUrl, modules(b1, summary("foo")), modules(b2, summary("foo")))
@@ -187,7 +197,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun detailIsRefetchedForTheRefreshedBuild() {
+    fun detailIsRefetchedForTheRefreshedBuild() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b3))
         f.set(listUrl, modules(b1, summary("foo")), modules(b3, summary("foo")))
@@ -201,20 +211,20 @@ class RegistryClientTest {
     }
 
     @Test
-    fun neverMixesBuilds() {
+    fun neverMixesBuilds() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b3))
         f.set(listUrl, modules(b1, summary("foo")), modules(b3, summary("foo")))
         f.set(detailUrl("foo"), detail("foo", b2))
         val c = client(f)
         c.loadCatalog()
-        assertThrows(BuildMismatchException::class.java) { c.loadDetail("foo") }
+        assertFetchThrows<BuildMismatchException> { c.loadDetail("foo") }
         // Index + list were re-read exactly once.
         assertEquals(2, f.count(indexUrl))
     }
 
     @Test
-    fun cachedDetailOfTheCatalogBeforeARefreshIsNotUsed() {
+    fun cachedDetailOfTheCatalogBeforeARefreshIsNotUsed() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b3))
         f.set(listUrl, modules(b1, summary("foo")), modules(b3, summary("foo")))
@@ -225,23 +235,23 @@ class RegistryClientTest {
 
         // Redeployed: the detail is b2, the refreshed catalog b3. The cached b1 detail no longer
         // matches the catalog the client is on, so it must not be offered.
-        assertThrows(BuildMismatchException::class.java) { c.loadDetail("foo") }
+        assertFetchThrows<BuildMismatchException> { c.loadDetail("foo") }
         assertEquals(b3, c.currentCatalog()?.buildId)
     }
 
     @Test
-    fun moduleMissingFromIndexIsNotLoaded() {
+    fun moduleMissingFromIndexIsNotLoaded() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
         f.set(detailUrl("gone"), detail("gone", b1))
         val c = client(f)
-        assertThrows(ModuleNotInIndexException::class.java) { c.loadDetail("gone") }
+        assertFetchThrows<ModuleNotInIndexException> { c.loadDetail("gone") }
         assertEquals(0, f.count(detailUrl("gone")))
     }
 
     @Test
-    fun removedModuleIsReportedAsNotInIndex() {
+    fun removedModuleIsReportedAsNotInIndex() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo"), summary("bar")))
@@ -254,12 +264,12 @@ class RegistryClientTest {
         f.set(indexUrl, index(b2))
         f.set(listUrl, modules(b2, summary("bar")))
         f.responses.remove(detailUrl("foo"))
-        assertThrows(ModuleNotInIndexException::class.java) { c.loadDetail("foo") }
+        assertFetchThrows<ModuleNotInIndexException> { c.loadDetail("foo") }
         assertEquals(b2, c.currentCatalog()?.buildId)
     }
 
     @Test
-    fun failedDetailIsReloadedForANewerBuild() {
+    fun failedDetailIsReloadedForANewerBuild() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1), index(b2))
         f.set(listUrl, modules(b1, summary("foo")), modules(b2, summary("foo")))
@@ -274,7 +284,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun offlineDetailFallsBackToCacheAfterAFailedRefresh() {
+    fun offlineDetailFallsBackToCacheAfterAFailedRefresh() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -293,16 +303,31 @@ class RegistryClientTest {
     }
 
     @Test
-    fun detailIdMustMatch() {
+    fun detailIdMustMatch() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
         f.set(detailUrl("foo"), detail("bar", b1))
-        assertThrows(RegistryFormatException::class.java) { client(f).loadDetail("foo") }
+        assertFetchThrows<RegistryFormatException> { client(f).loadDetail("foo") }
     }
 
     @Test
-    fun releasesWithDisallowedUrlsAreDropped() {
+    fun cancelledDetailDoesNotRetryOrUseCachedCopy() = runBlocking<Unit> {
+        val f = FakeFetcher()
+        f.set(indexUrl, index(b1))
+        f.set(listUrl, modules(b1, summary("foo")))
+        f.set(detailUrl("foo"), detail("foo", b1))
+        val c = client(f)
+        c.loadDetail("foo")
+
+        f.cancelledUrl = detailUrl("foo")
+        assertFetchThrows<CancellationException> { c.loadDetail("foo") }
+        assertEquals(1, f.count(indexUrl))
+        assertEquals(2, f.count(detailUrl("foo")))
+    }
+
+    @Test
+    fun releasesWithDisallowedUrlsAreDropped() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -324,7 +349,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun fallsBackToLastCompleteCopy() {
+    fun fallsBackToLastCompleteCopy() = runBlocking<Unit> {
         val cache = MemoryCache()
         val online = FakeFetcher()
         online.set(indexUrl, index(b1))
@@ -350,7 +375,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun brokenNetworkCopyFallsBackToCache() {
+    fun brokenNetworkCopyFallsBackToCache() = runBlocking<Unit> {
         val cache = MemoryCache()
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
@@ -368,7 +393,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun cachedDetailOfAnotherBuildIsNotUsed() {
+    fun cachedDetailOfAnotherBuildIsNotUsed() = runBlocking<Unit> {
         val cache = MemoryCache()
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
@@ -382,17 +407,17 @@ class RegistryClientTest {
         val c = client(f2, cache)
         c.loadCatalog()
         f2.offline = true
-        assertThrows(IOException::class.java) { c.loadDetail("foo") }
+        assertFetchThrows<IOException> { c.loadDetail("foo") }
     }
 
     @Test
-    fun noNetworkAndNoCacheFails() {
+    fun noNetworkAndNoCacheFails() = runBlocking<Unit> {
         val f = FakeFetcher().apply { offline = true }
-        assertThrows(IOException::class.java) { client(f).loadCatalog() }
+        assertFetchThrows<IOException> { client(f).loadCatalog() }
     }
 
     @Test
-    fun singleLanguageFieldsAreParsed() {
+    fun singleLanguageFieldsAreParsed() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -406,7 +431,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun missingReadmeIsNullAndUnsafeReadmePathIsDropped() {
+    fun missingReadmeIsNullAndUnsafeReadmePathIsDropped() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo"), summary("bar")))
@@ -421,7 +446,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun readmeFailureIsAnErrorNotAMissingReadme() {
+    fun readmeFailureIsAnErrorNotAMissingReadme() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -430,11 +455,11 @@ class RegistryClientTest {
         c.loadCatalog()
         val d = c.loadDetail("foo").detail
         // No body registered for the readme URL -> the fetch fails and no cached copy exists.
-        assertThrows(IOException::class.java) { c.loadReadme(d) }
+        assertFetchThrows<IOException> { c.loadReadme(d) }
     }
 
     @Test
-    fun badReleasesAreDroppedIndividually() {
+    fun badReleasesAreDroppedIndividually() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -462,7 +487,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun releasesAreDeduplicatedByTag() {
+    fun releasesAreDeduplicatedByTag() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo")))
@@ -482,7 +507,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun nonHttpsSourceUrlIsReplacedWithGithubUrl() {
+    fun nonHttpsSourceUrlIsReplacedWithGithubUrl() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo"), summary("bar")))
@@ -495,7 +520,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun starsAreParsedWhenPresentNullOrMissing() {
+    fun starsAreParsedWhenPresentNullOrMissing() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(
@@ -525,7 +550,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun malformedStarsAreDroppedButTheModuleIsKept() {
+    fun malformedStarsAreDroppedButTheModuleIsKept() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(
@@ -546,7 +571,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun detailStarsAreParsed() {
+    fun detailStarsAreParsed() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(listUrl, modules(b1, summary("foo"), summary("bar"), summary("baz")))
@@ -587,7 +612,7 @@ class RegistryClientTest {
     }
 
     @Test
-    fun kindDefaultsToModuleAndUnknownKindsAreHidden() {
+    fun kindDefaultsToModuleAndUnknownKindsAreHidden() = runBlocking<Unit> {
         val f = FakeFetcher()
         f.set(indexUrl, index(b1))
         f.set(

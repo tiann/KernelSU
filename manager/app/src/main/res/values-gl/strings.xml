@@ -13,4 +13,8 @@
     <string name="require_manager_version">É necesario actualizar o xestor.</string>
     <string name="require_kernel_version">É necesario actualizar o núcleo. Toca para instalar.</string>
     <string name="require_kernel_version_gki">É necesario actualizar o núcleo.</string>
+    <string name="settings_theme_pure_black">Fondo negro puro</string>
+    <string name="settings_theme_pure_black_summary">Usar un fondo negro puro no modo escuro</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navegación</string>
 </resources>

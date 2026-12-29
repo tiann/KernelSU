@@ -72,4 +72,8 @@
     <string name="require_manager_version">به‌روزرسانی مدیر لازم است.</string>
     <string name="require_kernel_version">به‌روزرسانی هسته لازم است. برای نصب ضربه بزنید.</string>
     <string name="require_kernel_version_gki">به‌روزرسانی هسته لازم است.</string>
+    <string name="settings_theme_pure_black">پس‌زمینهٔ کاملاً سیاه</string>
+    <string name="settings_theme_pure_black_summary">در حالت تیره از پس‌زمینهٔ کاملاً سیاه استفاده شود</string>
+    <string name="settings_theme_group_interface">رابط کاربری</string>
+    <string name="settings_theme_group_navigation">پیمایش</string>
 </resources>

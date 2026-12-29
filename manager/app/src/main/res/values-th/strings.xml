@@ -161,6 +161,10 @@
     <string name="settings_theme_mode_system">ตามระบบ</string>
     <string name="settings_theme_mode_light">สว่าง</string>
     <string name="settings_theme_mode_dark">มืด</string>
+    <string name="settings_theme_pure_black">พื้นหลังสีดำสนิท</string>
+    <string name="settings_theme_pure_black_summary">ใช้พื้นหลังสีดำสนิทในโหมดมืด</string>
+    <string name="settings_theme_group_interface">อินเทอร์เฟซ</string>
+    <string name="settings_theme_group_navigation">การนำทาง</string>
     <string name="settings_key_color">สีหลัก</string>
     <string name="settings_key_color_default">ค่าเริ่มต้น</string>
     <string name="color_blue">สีน้ำเงิน</string>

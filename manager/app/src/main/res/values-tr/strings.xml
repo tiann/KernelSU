@@ -183,6 +183,10 @@
     <string name="settings_theme_mode_system">Sistemi takip et</string>
     <string name="settings_theme_mode_light">Aydınlık</string>
     <string name="settings_theme_mode_dark">Karanlık</string>
+    <string name="settings_theme_pure_black">Saf siyah arka plan</string>
+    <string name="settings_theme_pure_black_summary">Koyu modda saf siyah arka plan kullan</string>
+    <string name="settings_theme_group_interface">Arayüz</string>
+    <string name="settings_theme_group_navigation">Gezinme</string>
     <string name="settings_monet">Monet\'i etkinleştir</string>
     <string name="settings_key_color">Ana renk</string>
     <string name="settings_key_color_default">Varsayılan</string>
@@ -230,9 +234,6 @@
     <string name="settings_enable_blur">Bulanıklık</string>
     <string name="settings_enable_blur_summary">Üst ve alt çubuklar için bulanıklaştırma efektini etkinleştir</string>
     <string name="settings_floating_bottom_bar">Yüzen alt çubuk</string>
-    <string name="settings_floating_bottom_bar_summary">Apple tarzı kayan alt çubuğu kullan</string>
-    <string name="settings_enable_glass">Liquid glass</string>
-    <string name="settings_enable_glass_summary">Yüzen alt çubuk için liquid glass efektini etkinleştir</string>
     <string name="show_only_primary_user_apps">Yalnızca birincil kullanıcı uygulamalarını göster</string>
     <string name="settings_auto_jailbreak">Otomatik jailbreak</string>
     <string name="settings_auto_jailbreak_summary">Önyükleme sırasında Permissive SELinux algılandığında, ayrıcalıkları yükseltmek için otomatik olarak Magica kullanılır. Bunun için bu uygulamaya otomatik başlatma izni verilmesi gerekir.</string>

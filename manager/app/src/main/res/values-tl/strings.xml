@@ -8,4 +8,8 @@
     <string name="require_manager_version">Kailangang i-update ang manager.</string>
     <string name="require_kernel_version">Kailangang i-update ang kernel. I-tap para i-install.</string>
     <string name="require_kernel_version_gki">Kailangang i-update ang kernel.</string>
+    <string name="settings_theme_pure_black">Purong itim na background</string>
+    <string name="settings_theme_pure_black_summary">Gumamit ng purong itim na background sa dark mode</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Nabigasyon</string>
 </resources>

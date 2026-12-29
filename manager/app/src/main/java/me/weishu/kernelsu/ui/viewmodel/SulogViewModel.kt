@@ -36,7 +36,7 @@ data class SulogUiState(
     val selectedFilters: Set<SulogEventFilter> = defaultSulogEventFilters(),
     val files: List<SulogFile> = emptyList(),
     val selectedFilePath: String? = null,
-    val entries: List<SulogEntry> = emptyList(),
+    val browseEntries: List<SulogEntry> = emptyList(),
     val visibleEntries: List<SulogEntry> = emptyList(),
     val errorMessage: String? = null,
 )
@@ -62,10 +62,15 @@ class SulogViewModel(
         _uiState.update { it.copy(selectedFilters = savedFilters) }
 
         viewModelScope.launch(Dispatchers.Default) {
-            combine(entriesFlow, searchTextFlow, selectedFiltersFlow) { entries, searchText, selectedFilters ->
-                buildVisibleSulogEntries(entries, searchText, selectedFilters)
-            }.collect { visibleEntries ->
-                _uiState.update { it.copy(visibleEntries = visibleEntries) }
+            val browseEntries = combine(entriesFlow, selectedFiltersFlow) { entries, selectedFilters ->
+                buildVisibleSulogEntries(entries, "", selectedFilters)
+            }
+            combine(browseEntries, searchTextFlow) { entries, searchText ->
+                val query = searchText.trim().lowercase()
+                val matches = if (query.isEmpty()) entries else entries.filter { query in it.searchableText }
+                entries to matches
+            }.collect { (entries, matches) ->
+                _uiState.update { it.copy(browseEntries = entries, visibleEntries = matches) }
             }
         }
     }
@@ -90,22 +95,17 @@ class SulogViewModel(
                 }
                 val logLines = selectedFile?.let { readSulogFile(it.path) }.orEmpty()
                 val entries = parseSulogLines(logLines)
-                val currentState = _uiState.value
                 currentCoroutineContext().ensureActive()
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        sulogStatus = sulogStatus,
+                        isSulogEnabled = isSulogEnabled,
+                        files = files,
+                        selectedFilePath = selectedFile?.path,
+                    )
+                }
                 entriesFlow.value = entries
-                SulogUiState(
-                    isLoading = false,
-                    sulogStatus = sulogStatus,
-                    isSulogEnabled = isSulogEnabled,
-                    searchText = currentState.searchText,
-                    selectedFilters = currentState.selectedFilters,
-                    files = files,
-                    selectedFilePath = selectedFile?.path,
-                    entries = entries,
-                    visibleEntries = currentState.visibleEntries,
-                )
-            }.onSuccess { state ->
-                _uiState.value = state
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) {
                     throw error

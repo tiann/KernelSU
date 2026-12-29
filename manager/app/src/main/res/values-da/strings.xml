@@ -150,4 +150,8 @@
     <string name="profile_flags_desc_no_new_privs">Forhindrer yderligere priviligeringseskalering via KernelSU inden for konteksten af denne root-profil.</string>
     <string name="install_force_backup">Sikkerhedskopiér som originalt image</string>
     <string name="install_force_backup_summary">Sørg for, at det valgte boot-image er det originale image</string>
+    <string name="settings_theme_pure_black">Helt sort baggrund</string>
+    <string name="settings_theme_pure_black_summary">Brug en helt sort baggrund i mørk tilstand</string>
+    <string name="settings_theme_group_interface">Brugerflade</string>
+    <string name="settings_theme_group_navigation">Navigation</string>
 </resources>

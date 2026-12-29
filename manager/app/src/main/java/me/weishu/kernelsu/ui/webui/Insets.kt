@@ -39,7 +39,12 @@ data class Insets(
         }
     val js
         get() = buildString {
-            append("(function() {")
+            append("(function apply() {")
+            // May run before <html> is parsed: retry once it is inserted, or the values would be lost.
+            append(" if (!document.documentElement) {")
+            append(" new MutationObserver(function(_, o) { o.disconnect(); apply(); }).observe(document, { childList: true });")
+            append(" return;")
+            append(" }")
             append(" var s = document.documentElement.style;")
             append(" s.setProperty('--safe-area-inset-top', '${top}px');")
             append(" s.setProperty('--safe-area-inset-right', '${right}px');")

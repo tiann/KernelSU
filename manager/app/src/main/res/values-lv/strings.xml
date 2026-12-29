@@ -140,4 +140,8 @@
     <string name="profile_flags_desc_no_new_privs">Novērš turpmāku privilēģiju paaugstināšanu, izmantojot KernelSU, šī root profila kontekstā.</string>
     <string name="install_force_backup">Dublēt kā sākotnējo attēlu</string>
     <string name="install_force_backup_summary">Lūdzu, pārliecinieties, ka izvēlētais boot attēls ir sākotnējais attēls</string>
+    <string name="settings_theme_pure_black">Pilnīgi melns fons</string>
+    <string name="settings_theme_pure_black_summary">Tumšajā režīmā izmantot pilnīgi melnu fonu</string>
+    <string name="settings_theme_group_interface">Saskarne</string>
+    <string name="settings_theme_group_navigation">Navigācija</string>
 </resources>

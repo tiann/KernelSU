@@ -124,33 +124,32 @@ fun InstallScreen() {
         }
     }
 
-    val onInstall = {
-        installMethod?.let { method ->
-            navigator.push(
-                Route.Flash(
-                    when (method) {
-                        is InstallMethod.DownloadFile -> FlashIt.DownloadBoot(
-                            url = method.url ?: return@let,
-                            partition = method.partition ?: return@let,
-                            lkm = lkmSelection,
-                            allowShell = allowShell,
-                            enableAdb = enableAdb,
-                            backup = forceBackup
-                        )
-                        else -> FlashIt.FlashBoot(
-                            boot = if (method is InstallMethod.SelectFile) method.uri else null,
-                            lkm = lkmSelection,
-                            ota = method is InstallMethod.DirectInstallToInactiveSlot,
-                            partition = partitions.getOrNull(partitionSelectionIndex),
-                            bootImageKind = selectedBootImageKind,
-                            allowShell = allowShell,
-                            enableAdb = enableAdb,
-                            backup = method is InstallMethod.SelectFile && forceBackup
-                        )
-                    }
-                )
+    fun onInstall() {
+        val method = installMethod ?: return
+        navigator.push(
+            Route.Flash(
+                when (method) {
+                    is InstallMethod.DownloadFile -> FlashIt.DownloadBoot(
+                        url = method.url ?: return,
+                        partition = method.partition ?: return,
+                        lkm = lkmSelection,
+                        allowShell = allowShell,
+                        enableAdb = enableAdb,
+                        backup = forceBackup
+                    )
+                    else -> FlashIt.FlashBoot(
+                        boot = if (method is InstallMethod.SelectFile) method.uri else null,
+                        lkm = lkmSelection,
+                        ota = method is InstallMethod.DirectInstallToInactiveSlot,
+                        partition = partitions.getOrNull(partitionSelectionIndex),
+                        bootImageKind = selectedBootImageKind,
+                        allowShell = allowShell,
+                        enableAdb = enableAdb,
+                        backup = method is InstallMethod.SelectFile && forceBackup
+                    )
+                }
             )
-        }
+        )
     }
 
     val preferredKmi = currentKmi.takeIf { it.isNotBlank() }

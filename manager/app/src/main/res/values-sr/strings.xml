@@ -18,4 +18,8 @@
     <string name="require_manager_version">Потребно је ажурирати менаџер.</string>
     <string name="require_kernel_version">Потребно је ажурирати кернел. Додирните за инсталирање.</string>
     <string name="require_kernel_version_gki">Потребно је ажурирати кернел.</string>
+    <string name="settings_theme_pure_black">Потпуно црна позадина</string>
+    <string name="settings_theme_pure_black_summary">Користи потпуно црну позадину у тамном режиму</string>
+    <string name="settings_theme_group_interface">Интерфејс</string>
+    <string name="settings_theme_group_navigation">Навигација</string>
 </resources>

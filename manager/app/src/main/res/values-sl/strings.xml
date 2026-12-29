@@ -106,4 +106,8 @@
     <string name="profile_flags_desc_no_new_privs">Prepreči nadaljnje stopnjevanje privilegijev prek KernelSU znotraj konteksta tega root profila.</string>
     <string name="install_force_backup">Varnostno kopiraj kot izvorno sliko</string>
     <string name="install_force_backup_summary">Prepričajte se, da je izbrana boot slika izvorna slika</string>
+    <string name="settings_theme_pure_black">Povsem črno ozadje</string>
+    <string name="settings_theme_pure_black_summary">V temnem načinu uporabi povsem črno ozadje</string>
+    <string name="settings_theme_group_interface">Vmesnik</string>
+    <string name="settings_theme_group_navigation">Krmarjenje</string>
 </resources>

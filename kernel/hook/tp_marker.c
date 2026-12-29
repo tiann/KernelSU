@@ -1,24 +1,15 @@
 #include "hook/tp_marker.h"
 
-#include "linux/cred.h"
+#include <linux/cred.h>
 #include <linux/spinlock.h>
 #include <linux/version.h>
 #include <linux/sched/signal.h>
-#include <linux/sched/task.h>
 
 #include "policy/allowlist.h"
 #include "selinux/selinux.h"
 
-// Tracepoint registration count management
-// == 1: just us
-// >  1: someone else is also using syscall tracepoint e.g. ftrace
-static int tracepoint_reg_count = 0;
 static DEFINE_SPINLOCK(tracepoint_reg_lock);
-
-int ksu_tp_marker_reg_count(void)
-{
-    return tracepoint_reg_count;
-}
+static bool ksu_only_listener;
 
 void ksu_tp_marker_lock(unsigned long *flags)
 {
@@ -30,36 +21,66 @@ void ksu_tp_marker_unlock(unsigned long *flags)
     spin_unlock_irqrestore(&tracepoint_reg_lock, *flags);
 }
 
-void ksu_tp_marker_inc_reg_count(void)
+static void set_syscall_tracepoint(struct task_struct *t, bool enable)
 {
-    tracepoint_reg_count++;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
+    if (enable)
+        set_task_syscall_work(t, SYSCALL_TRACEPOINT);
+    else
+        clear_task_syscall_work(t, SYSCALL_TRACEPOINT);
+#else
+    if (enable)
+        set_tsk_thread_flag(t, TIF_SYSCALL_TRACEPOINT);
+    else
+        clear_tsk_thread_flag(t, TIF_SYSCALL_TRACEPOINT);
+#endif
 }
 
-void ksu_tp_marker_dec_reg_count(void)
+void ksu_set_only_listener_locked(bool only_listener)
 {
-    tracepoint_reg_count--;
+    struct task_struct *p, *t;
+
+    if (ksu_only_listener == only_listener)
+        return;
+
+    // Preserve manual marks when another listener joins or leaves
+    WRITE_ONCE(ksu_only_listener, only_listener);
+    read_lock(&tasklist_lock);
+    for_each_process_thread (p, t) {
+        set_syscall_tracepoint(t, !only_listener || ksu_task_marked(t));
+    }
+    read_unlock(&tasklist_lock);
 }
 
-void ksu_clear_task_tracepoint_flag_if_needed(struct task_struct *t)
+void ksu_mark_task(struct task_struct *t, bool mark)
+{
+    if (mark)
+        set_tsk_thread_flag(t, TIF_KSU_SYSCALL_TRACEPOINT_REDIRECT);
+    else
+        clear_tsk_thread_flag(t, TIF_KSU_SYSCALL_TRACEPOINT_REDIRECT);
+
+    if (READ_ONCE(ksu_only_listener))
+        set_syscall_tracepoint(t, mark);
+}
+
+void ksu_unmark_current(void)
 {
     unsigned long flags;
-    spin_lock_irqsave(&tracepoint_reg_lock, flags);
-    if (tracepoint_reg_count <= 1) {
-        ksu_clear_task_tracepoint_flag(t);
-    }
-    spin_unlock_irqrestore(&tracepoint_reg_lock, flags);
+
+    // Do not clear the shared flag while another listener joins
+    ksu_tp_marker_lock(&flags);
+    ksu_mark_task(current, false);
+    ksu_tp_marker_unlock(&flags);
 }
 
 // Process marking management
 static void handle_process_mark(bool mark)
 {
     struct task_struct *p, *t;
+
     read_lock(&tasklist_lock);
     for_each_process_thread (p, t) {
-        if (mark)
-            ksu_set_task_tracepoint_flag(t);
-        else
-            ksu_clear_task_tracepoint_flag(t);
+        ksu_mark_task(t, mark);
     }
     read_unlock(&tasklist_lock);
 }
@@ -74,40 +95,30 @@ void ksu_unmark_all_process(void)
     handle_process_mark(false);
 }
 
-void ksu_mark_running_process_locked(void)
+void ksu_mark_running_process(void)
 {
     struct task_struct *p, *t;
+    unsigned long flags;
+
+    ksu_tp_marker_lock(&flags);
     read_lock(&tasklist_lock);
     for_each_process_thread (p, t) {
         if (t->pid != 1 && !t->mm) {
             // skip kernel threads, but always allow pid 1
             continue;
         }
-        int uid = task_uid(t).val;
         const struct cred *cred = get_task_cred(t);
+        int uid = cred->uid.val;
         bool ksu_root_process = uid == 0 && is_task_ksu_domain(cred);
         bool is_zygote_process = is_zygote(cred);
         bool is_shell = uid == 2000;
         // before boot completed, we shall mark init for marking zygote
         bool is_init = t->pid == 1;
-        if (ksu_root_process || is_zygote_process || is_shell || is_init || ksu_is_allow_uid(uid)) {
-            ksu_set_task_tracepoint_flag(t);
-        } else {
-            ksu_clear_task_tracepoint_flag(t);
-        }
+        ksu_mark_task(t, ksu_root_process || is_zygote_process || is_shell || is_init || ksu_is_allow_uid(uid));
         put_cred(cred);
     }
     read_unlock(&tasklist_lock);
-}
-
-void ksu_mark_running_process(void)
-{
-    unsigned long flags;
-    spin_lock_irqsave(&tracepoint_reg_lock, flags);
-    if (tracepoint_reg_count <= 1) {
-        ksu_mark_running_process_locked();
-    }
-    spin_unlock_irqrestore(&tracepoint_reg_lock, flags);
+    ksu_tp_marker_unlock(&flags);
 }
 
 // Get task mark status
@@ -119,18 +130,9 @@ int ksu_get_task_mark(pid_t pid)
 
     rcu_read_lock();
     task = find_task_by_vpid(pid);
-    if (task) {
-        get_task_struct(task);
-        rcu_read_unlock();
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
-        marked = test_task_syscall_work(task, SYSCALL_TRACEPOINT) ? 1 : 0;
-#else
-        marked = test_tsk_thread_flag(task, TIF_SYSCALL_TRACEPOINT) ? 1 : 0;
-#endif
-        put_task_struct(task);
-    } else {
-        rcu_read_unlock();
-    }
+    if (task)
+        marked = ksu_task_marked(task);
+    rcu_read_unlock();
 
     return marked;
 }
@@ -145,18 +147,10 @@ int ksu_set_task_mark(pid_t pid, bool mark)
     rcu_read_lock();
     task = find_task_by_vpid(pid);
     if (task) {
-        get_task_struct(task);
-        rcu_read_unlock();
-        if (mark) {
-            ksu_set_task_tracepoint_flag(task);
-        } else {
-            ksu_clear_task_tracepoint_flag(task);
-        }
-        put_task_struct(task);
+        ksu_mark_task(task, mark);
         ret = 0;
-    } else {
-        rcu_read_unlock();
     }
+    rcu_read_unlock();
 
     return ret;
 }

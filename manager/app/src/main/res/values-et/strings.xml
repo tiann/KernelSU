@@ -136,4 +136,8 @@ Liitu meie %2$si kanaliga</string>
     <string name="profile_flags_desc_no_new_privs">Takistab õiguste edasist tõstmist KernelSU kaudu selle root-profiili kontekstis.</string>
     <string name="install_force_backup">Varunda kui tehasepilt</string>
     <string name="install_force_backup_summary">Veendu, et valitud boot-tõmmis on tehasepilt</string>
+    <string name="settings_theme_pure_black">Täiesti must taust</string>
+    <string name="settings_theme_pure_black_summary">Kasuta tumedas režiimis täiesti musta tausta</string>
+    <string name="settings_theme_group_interface">Kasutajaliides</string>
+    <string name="settings_theme_group_navigation">Navigeerimine</string>
 </resources>

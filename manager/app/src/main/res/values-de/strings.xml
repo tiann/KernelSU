@@ -153,4 +153,8 @@
     <string name="profile_flags_desc_no_new_privs">Verhindert eine weitere Rechteausweitung über KernelSU innerhalb dieses Root-Profils.</string>
     <string name="install_force_backup">Als Original-Image sichern</string>
     <string name="install_force_backup_summary">Bitte stelle sicher, dass das ausgewählte Boot-Image das Original-Image ist</string>
+    <string name="settings_theme_pure_black">Rein schwarzer Hintergrund</string>
+    <string name="settings_theme_pure_black_summary">Im Dunkelmodus einen rein schwarzen Hintergrund verwenden</string>
+    <string name="settings_theme_group_interface">Benutzeroberfläche</string>
+    <string name="settings_theme_group_navigation">Navigation</string>
 </resources>

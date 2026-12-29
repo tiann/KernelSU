@@ -167,6 +167,10 @@
     <string name="settings_theme_mode_system">システムに従う</string>
     <string name="settings_theme_mode_light">ライト</string>
     <string name="settings_theme_mode_dark">ダーク</string>
+    <string name="settings_theme_pure_black">純黒の背景</string>
+    <string name="settings_theme_pure_black_summary">ダークモードで純黒の背景を使用する</string>
+    <string name="settings_theme_group_interface">インターフェース</string>
+    <string name="settings_theme_group_navigation">ナビゲーション</string>
     <string name="settings_key_color">キーカラー</string>
     <string name="settings_key_color_default">デフォルト</string>
     <string name="color_blue">ブルー</string>

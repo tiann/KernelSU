@@ -15,4 +15,8 @@
     <string name="require_manager_version">តម្រូវឱ្យធ្វើបច្ចុប្បន្នភាពកម្មវិធីគ្រប់គ្រង។</string>
     <string name="require_kernel_version">តម្រូវឱ្យធ្វើបច្ចុប្បន្នភាពខឺណែល។ ប៉ះដើម្បីដំឡើង។</string>
     <string name="require_kernel_version_gki">តម្រូវឱ្យធ្វើបច្ចុប្បន្នភាពខឺណែល។</string>
+    <string name="settings_theme_pure_black">ផ្ទៃខាងក្រោយខ្មៅសុទ្ធ</string>
+    <string name="settings_theme_pure_black_summary">ប្រើផ្ទៃខាងក្រោយខ្មៅសុទ្ធក្នុងរបៀបងងឹត</string>
+    <string name="settings_theme_group_interface">ចំណុចប្រទាក់</string>
+    <string name="settings_theme_group_navigation">ការរុករក</string>
 </resources>

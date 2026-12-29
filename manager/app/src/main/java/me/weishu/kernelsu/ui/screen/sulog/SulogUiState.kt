@@ -13,7 +13,7 @@ data class SulogScreenState(
     val selectedFilters: Set<SulogEventFilter> = emptySet(),
     val files: List<SulogFile> = emptyList(),
     val selectedFilePath: String? = null,
-    val entries: List<SulogEntry> = emptyList(),
+    val browseEntries: List<SulogEntry> = emptyList(),
     val visibleEntries: List<SulogEntry> = emptyList(),
     val errorMessage: String? = null,
 )

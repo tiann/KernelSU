@@ -159,6 +159,10 @@
     <string name="settings_theme_mode_system">Слідкувати за системою</string>
     <string name="settings_theme_mode_light">Світло</string>
     <string name="settings_theme_mode_dark">Темний</string>
+    <string name="settings_theme_pure_black">Чисто чорне тло</string>
+    <string name="settings_theme_pure_black_summary">Використовувати чисто чорне тло в темному режимі</string>
+    <string name="settings_theme_group_interface">Інтерфейс</string>
+    <string name="settings_theme_group_navigation">Навігація</string>
     <string name="settings_key_color">Ключовий колір</string>
     <string name="settings_key_color_default">За замовчуванням</string>
     <string name="color_blue">Синій</string>

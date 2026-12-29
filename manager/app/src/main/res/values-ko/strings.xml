@@ -161,6 +161,10 @@
     <string name="settings_theme_mode_system">시스템 설정에 따름</string>
     <string name="settings_theme_mode_light">라이트</string>
     <string name="settings_theme_mode_dark">다크</string>
+    <string name="settings_theme_pure_black">순수 검정 배경</string>
+    <string name="settings_theme_pure_black_summary">다크 모드에서 순수 검정 배경 사용</string>
+    <string name="settings_theme_group_interface">인터페이스</string>
+    <string name="settings_theme_group_navigation">탐색</string>
     <string name="settings_key_color">주 색상</string>
     <string name="settings_key_color_default">기본값</string>
     <string name="color_blue">파랑</string>

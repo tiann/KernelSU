@@ -12,4 +12,8 @@
     <string name="require_manager_version">မန်နေဂျာကို အပ်ဒိတ်လုပ်ရန် လိုအပ်သည်။</string>
     <string name="require_kernel_version">Kernel ကို အပ်ဒိတ်လုပ်ရန် လိုအပ်သည်။ ထည့်သွင်းရန် တို့ပါ။</string>
     <string name="require_kernel_version_gki">Kernel ကို အပ်ဒိတ်လုပ်ရန် လိုအပ်သည်။</string>
+    <string name="settings_theme_pure_black">အနက်ရောင်စစ်စစ် နောက်ခံ</string>
+    <string name="settings_theme_pure_black_summary">အမှောင်မုဒ်တွင် အနက်ရောင်စစ်စစ် နောက်ခံကို အသုံးပြုပါ</string>
+    <string name="settings_theme_group_interface">မျက်နှာပြင်</string>
+    <string name="settings_theme_group_navigation">လမ်းညွှန်မှု</string>
 </resources>

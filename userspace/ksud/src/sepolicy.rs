@@ -7,7 +7,7 @@ use nom::{
     character::complete::{space0, space1},
     combinator::map,
 };
-use std::{path::Path, vec};
+use std::{path::Path, str::FromStr, vec};
 
 type SeObject<'a> = Vec<&'a str>;
 
@@ -379,9 +379,9 @@ enum PolicyObject {
     None,
 }
 
-impl TryFrom<&str> for PolicyObject {
-    type Error = anyhow::Error;
-    fn try_from(s: &str) -> Result<Self> {
+impl FromStr for PolicyObject {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self> {
         anyhow::ensure!(!s.as_bytes().contains(&0), "policy object contains NUL");
         if s == "*" {
             return Ok(Self::All);
@@ -426,10 +426,10 @@ impl<'a> TryFrom<&'a NormalPerm<'a>> for Vec<AtomicStatement> {
                         result.push(AtomicStatement {
                             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_NORMAL_PERM,
                             subcmd,
-                            sepol1: s.try_into()?,
-                            sepol2: t.try_into()?,
-                            sepol3: c.try_into()?,
-                            sepol4: p.try_into()?,
+                            sepol1: s.parse()?,
+                            sepol2: t.parse()?,
+                            sepol3: c.parse()?,
+                            sepol4: p.parse()?,
                             sepol5: PolicyObject::None,
                             sepol6: PolicyObject::None,
                             sepol7: PolicyObject::None,
@@ -459,11 +459,11 @@ impl<'a> TryFrom<&'a XPerm<'a>> for Vec<AtomicStatement> {
                         result.push(AtomicStatement {
                             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_XPERM,
                             subcmd,
-                            sepol1: s.try_into()?,
-                            sepol2: t.try_into()?,
-                            sepol3: c.try_into()?,
-                            sepol4: perm.operation.try_into()?,
-                            sepol5: r.try_into()?,
+                            sepol1: s.parse()?,
+                            sepol2: t.parse()?,
+                            sepol3: c.parse()?,
+                            sepol4: perm.operation.parse()?,
+                            sepol5: r.parse()?,
                             sepol6: PolicyObject::None,
                             sepol7: PolicyObject::None,
                         });
@@ -488,7 +488,7 @@ impl<'a> TryFrom<&'a TypeState<'a>> for Vec<AtomicStatement> {
             result.push(AtomicStatement {
                 cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_TYPE_STATE,
                 subcmd,
-                sepol1: t.try_into()?,
+                sepol1: t.parse()?,
                 sepol2: PolicyObject::None,
                 sepol3: PolicyObject::None,
                 sepol4: PolicyObject::None,
@@ -509,8 +509,8 @@ impl<'a> TryFrom<&'a Type<'a>> for Vec<AtomicStatement> {
             result.push(AtomicStatement {
                 cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_TYPE,
                 subcmd: 0,
-                sepol1: perm.name.try_into()?,
-                sepol2: attr.try_into()?,
+                sepol1: perm.name.parse()?,
+                sepol2: attr.parse()?,
                 sepol3: PolicyObject::None,
                 sepol4: PolicyObject::None,
                 sepol5: PolicyObject::None,
@@ -531,8 +531,8 @@ impl<'a> TryFrom<&'a TypeAttr<'a>> for Vec<AtomicStatement> {
                 result.push(AtomicStatement {
                     cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_TYPE_ATTR,
                     subcmd: 0,
-                    sepol1: t.try_into()?,
-                    sepol2: attr.try_into()?,
+                    sepol1: t.parse()?,
+                    sepol2: attr.parse()?,
                     sepol3: PolicyObject::None,
                     sepol4: PolicyObject::None,
                     sepol5: PolicyObject::None,
@@ -551,7 +551,7 @@ impl<'a> TryFrom<&'a Attr<'a>> for Vec<AtomicStatement> {
         let result = vec![AtomicStatement {
             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_ATTR,
             subcmd: 0,
-            sepol1: perm.name.try_into()?,
+            sepol1: perm.name.parse()?,
             sepol2: PolicyObject::None,
             sepol3: PolicyObject::None,
             sepol4: PolicyObject::None,
@@ -568,16 +568,16 @@ impl<'a> TryFrom<&'a TypeTransition<'a>> for Vec<AtomicStatement> {
     fn try_from(perm: &'a TypeTransition<'a>) -> Result<Self> {
         let mut result = vec![];
         let obj = match perm.object_name {
-            Some(obj) => obj.try_into()?,
+            Some(obj) => obj.parse()?,
             None => PolicyObject::None,
         };
         result.push(AtomicStatement {
             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_TYPE_TRANSITION,
             subcmd: 0,
-            sepol1: perm.source.try_into()?,
-            sepol2: perm.target.try_into()?,
-            sepol3: perm.class.try_into()?,
-            sepol4: perm.default_type.try_into()?,
+            sepol1: perm.source.parse()?,
+            sepol2: perm.target.parse()?,
+            sepol3: perm.class.parse()?,
+            sepol4: perm.default_type.parse()?,
             sepol5: obj,
             sepol6: PolicyObject::None,
             sepol7: PolicyObject::None,
@@ -598,10 +598,10 @@ impl<'a> TryFrom<&'a TypeChange<'a>> for Vec<AtomicStatement> {
         result.push(AtomicStatement {
             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_TYPE_CHANGE,
             subcmd,
-            sepol1: perm.source.try_into()?,
-            sepol2: perm.target.try_into()?,
-            sepol3: perm.class.try_into()?,
-            sepol4: perm.default_type.try_into()?,
+            sepol1: perm.source.parse()?,
+            sepol2: perm.target.parse()?,
+            sepol3: perm.class.parse()?,
+            sepol4: perm.default_type.parse()?,
             sepol5: PolicyObject::None,
             sepol6: PolicyObject::None,
             sepol7: PolicyObject::None,
@@ -616,9 +616,9 @@ impl<'a> TryFrom<&'a GenFsCon<'a>> for Vec<AtomicStatement> {
         let result = vec![AtomicStatement {
             cmd: crate::ksu_uapi::KSU_SEPOLICY_CMD_GENFSCON,
             subcmd: 0,
-            sepol1: perm.fs_name.try_into()?,
-            sepol2: perm.partial_path.try_into()?,
-            sepol3: perm.fs_context.try_into()?,
+            sepol1: perm.fs_name.parse()?,
+            sepol2: perm.partial_path.parse()?,
+            sepol3: perm.fs_context.parse()?,
             sepol4: PolicyObject::None,
             sepol5: PolicyObject::None,
             sepol6: PolicyObject::None,
