@@ -21,6 +21,37 @@ use crate::feature_id::{FeatureId, parse_feature_id};
 
 mod ramdisk_v0;
 
+// A boot image can carry a filesystem helper ramdisk while first-stage init
+// lives on a separate partition. Discovery must also work without block read
+// access. Validate the selected image and its init when opening it for patching.
+#[cfg(any(target_os = "android", test))]
+fn default_partition(by_name: &Path, slot: &str, kmi: &str) -> &'static str {
+    if !kmi.starts_with("android12-") && by_name.join(format!("init_boot{slot}")).exists() {
+        "init_boot"
+    } else if by_name.join(format!("ramdisk{slot}")).exists() {
+        "ramdisk"
+    } else {
+        "boot"
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn select_partition<'a>(
+    by_name: &Path,
+    slot: &str,
+    kmi: &str,
+    replace_kernel: bool,
+    requested: Option<&'a str>,
+) -> Result<&'a str> {
+    match requested {
+        Some("ramdisk") if replace_kernel => bail!("Standalone ramdisk has no kernel"),
+        Some(name @ ("boot" | "init_boot" | "vendor_boot" | "ramdisk")) => Ok(name),
+        Some(_) => bail!("Unknown boot partition"),
+        None if replace_kernel => Ok("boot"),
+        None => Ok(default_partition(by_name, slot, kmi)),
+    }
+}
+
 #[cfg(target_os = "android")]
 mod android {
     use super::Result;
@@ -226,62 +257,12 @@ mod android {
         Ok(())
     }
 
-    pub fn choose_boot_partition(
-        kmi: &str,
-        is_replace_kernel: bool,
-        partition: &Option<String>,
-    ) -> String {
-        let slot_suffix = get_slot_suffix(false);
-        let skip_init_boot = kmi.starts_with("android12-");
-        let init_boot_exist =
-            Path::new(&format!("/dev/block/by-name/init_boot{slot_suffix}")).exists();
-
-        // if specific partition is specified, use it
-        if let Some(part) = partition {
-            return match part.as_str() {
-                "boot" | "init_boot" | "vendor_boot" | "ramdisk" => part.clone(),
-                _ => "boot".to_string(),
-            };
-        }
-
-        // If init_boot exists and not skipping it, use it when it actually
-        // contains a ramdisk. Some devices expose an empty init_boot while
-        // keeping the generic ramdisk in a separate partition.
-        if !is_replace_kernel
-            && init_boot_exist
-            && !skip_init_boot
-            && partition_has_ramdisk("init_boot", &slot_suffix)
-        {
-            return "init_boot".to_string();
-        }
-
-        // A kernel-only boot partition cannot be patched in LKM mode. Prefer
-        // it when it contains a ramdisk, otherwise detect a standalone
-        // Android v0 ramdisk partition.
-        if !is_replace_kernel && partition_has_ramdisk("boot", &slot_suffix) {
-            return "boot".to_string();
-        }
-        if !is_replace_kernel
-            && Path::new(&format!("/dev/block/by-name/ramdisk{slot_suffix}")).exists()
-        {
-            return "ramdisk".to_string();
-        }
-
-        "boot".to_string()
-    }
-
-    fn partition_has_ramdisk(name: &str, slot_suffix: &str) -> bool {
-        let path = format!("/dev/block/by-name/{name}{slot_suffix}");
-        let Ok(data) = std::fs::read(path) else {
-            return false;
-        };
-        let Ok(image) = super::BootImage::parse(&data) else {
-            return false;
-        };
-        image
-            .get_blocks()
-            .get_ramdisk()
-            .is_some_and(|ramdisk| !ramdisk.get_data().is_empty())
+    pub fn default_boot_partition(kmi: &str) -> &'static str {
+        super::default_partition(
+            Path::new("/dev/block/by-name"),
+            &get_slot_suffix(false),
+            kmi,
+        )
     }
 
     pub fn get_slot_suffix(ota: bool) -> String {
@@ -311,10 +292,16 @@ mod android {
         ota: bool,
         is_replace_kernel: bool,
         partition: &Option<String>,
-    ) -> PathBuf {
-        let slot_suffix = get_slot_suffix(ota);
-        let name = choose_boot_partition(kmi, is_replace_kernel, partition);
-        PathBuf::from(format!("/dev/block/by-name/{name}{slot_suffix}"))
+    ) -> Result<PathBuf> {
+        let by_name = Path::new("/dev/block/by-name");
+        let slot = get_slot_suffix(ota);
+        let name =
+            super::select_partition(by_name, &slot, kmi, is_replace_kernel, partition.as_deref())?;
+        ensure!(
+            name != "ramdisk" || !ota,
+            "Standalone ramdisk OTA is unsupported"
+        );
+        Ok(by_name.join(format!("{name}{slot}")))
     }
 
     pub(super) fn post_ota() -> Result<()> {
@@ -801,7 +788,7 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         } else {
             #[cfg(target_os = "android")]
             {
-                auto_boot_partition_path(&kmi, ota, is_replace_kernel, &partition)
+                auto_boot_partition_path(&kmi, ota, is_replace_kernel, &partition)?
             }
             #[cfg(not(target_os = "android"))]
             {
@@ -811,12 +798,6 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
 
         #[cfg(target_os = "android")]
         println!("- Bootdevice: {}", boot_image_file.display());
-
-        #[cfg(target_os = "android")]
-        let selected_standalone_ramdisk = boot_image_file
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == "ramdisk" || name.starts_with("ramdisk_"));
 
         // try extract bootctl/busybox
         #[cfg(target_os = "android")]
@@ -831,6 +812,14 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             BootImage::parse(&boot_image_data)?
         };
         let standalone = enforce_bootimage_version(&boot_image)?;
+        #[cfg(target_os = "android")]
+        if !patch_file {
+            let name = format!("ramdisk{}", get_slot_suffix(ota));
+            ensure!(
+                standalone == (boot_image_file.file_name() == Some(name.as_ref())),
+                "Standalone v0 image and ramdisk partition must match"
+            );
+        }
         if standalone {
             ensure!(
                 !is_replace_kernel && cmdline.is_none(),
@@ -838,8 +827,8 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             );
             #[cfg(target_os = "android")]
             ensure!(
-                patch_file || (flash && selected_standalone_ramdisk && !ota),
-                "Select a standalone ramdisk file or explicitly flash the ramdisk partition"
+                !(ota || patch_file && flash),
+                "Use file mode or install directly on the current ramdisk partition"
             );
         }
 
@@ -1085,7 +1074,7 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
     } else {
         #[cfg(target_os = "android")]
         {
-            auto_boot_partition_path(&kmi, false, false, &None)
+            auto_boot_partition_path(&kmi, false, false, &None)?
         }
         #[cfg(not(target_os = "android"))]
         {
@@ -1347,6 +1336,51 @@ mod block_modules_tests {
 #[cfg(test)]
 mod tests {
     use super::{format_kmi, parse_kmi};
+
+    #[test]
+    fn standalone_partition_takes_precedence_over_boot_payload() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let choose = |kernel, requested| {
+            super::select_partition(root, "", "android17-6.18", kernel, requested)
+        };
+        // Model a v2 boot with a non-empty helper ramdisk.
+        let mut boot = vec![0u8; 16384];
+        boot[..8].copy_from_slice(b"ANDROID!");
+        for (offset, value) in [(8, 64u32), (16, 64), (36, 4096), (40, 2)] {
+            boot[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        std::fs::write(root.join("boot"), &boot)?;
+        assert_eq!(choose(false, None)?, "boot");
+        std::fs::File::create(root.join("ramdisk"))?;
+        assert_eq!(choose(false, None)?, "ramdisk");
+        assert_eq!(choose(true, None)?, "boot");
+        assert_eq!(choose(false, Some("boot"))?, "boot");
+        assert!(choose(true, Some("ramdisk")).is_err());
+        assert!(choose(false, Some("unknown")).is_err());
+        std::fs::File::create(root.join("init_boot"))?;
+        assert_eq!(choose(false, None)?, "init_boot");
+        assert_eq!(choose(false, Some("ramdisk"))?, "ramdisk");
+        assert_eq!(
+            super::default_partition(root, "", "android12-5.10"),
+            "ramdisk"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn partition_lookup_uses_the_target_slot() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let pick = |slot| super::default_partition(root, slot, "android17-6.18");
+        std::fs::File::create(root.join("ramdisk_a"))?;
+        assert_eq!(pick("_a"), "ramdisk");
+        assert_eq!(pick("_b"), "boot");
+        std::fs::File::create(root.join("init_boot_b"))?;
+        assert_eq!(pick("_a"), "ramdisk");
+        assert_eq!(pick("_b"), "init_boot");
+        Ok(())
+    }
 
     #[test]
     fn kmi_without_generation_split_is_unchanged() {
