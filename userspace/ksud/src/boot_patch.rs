@@ -239,17 +239,49 @@ mod android {
         // if specific partition is specified, use it
         if let Some(part) = partition {
             return match part.as_str() {
-                "boot" | "init_boot" | "vendor_boot" => part.clone(),
+                "boot" | "init_boot" | "vendor_boot" | "ramdisk" => part.clone(),
                 _ => "boot".to_string(),
             };
         }
 
-        // if init_boot exists and not skipping it, use it
-        if !is_replace_kernel && init_boot_exist && !skip_init_boot {
+        // If init_boot exists and not skipping it, use it when it actually
+        // contains a ramdisk. Some devices expose an empty init_boot while
+        // keeping the generic ramdisk in a separate partition.
+        if !is_replace_kernel
+            && init_boot_exist
+            && !skip_init_boot
+            && partition_has_ramdisk("init_boot", &slot_suffix)
+        {
             return "init_boot".to_string();
         }
 
+        // A kernel-only boot partition cannot be patched in LKM mode. Prefer
+        // it when it contains a ramdisk, otherwise detect a standalone
+        // Android v0 ramdisk partition.
+        if !is_replace_kernel && partition_has_ramdisk("boot", &slot_suffix) {
+            return "boot".to_string();
+        }
+        if !is_replace_kernel
+            && Path::new(&format!("/dev/block/by-name/ramdisk{slot_suffix}")).exists()
+        {
+            return "ramdisk".to_string();
+        }
+
         "boot".to_string()
+    }
+
+    fn partition_has_ramdisk(name: &str, slot_suffix: &str) -> bool {
+        let path = format!("/dev/block/by-name/{name}{slot_suffix}");
+        let Ok(data) = std::fs::read(path) else {
+            return false;
+        };
+        let Ok(image) = super::BootImage::parse(&data) else {
+            return false;
+        };
+        image
+            .get_blocks()
+            .get_ramdisk()
+            .is_some_and(|ramdisk| !ramdisk.get_data().is_empty())
     }
 
     pub fn get_slot_suffix(ota: bool) -> String {
@@ -266,7 +298,7 @@ mod android {
 
     pub fn list_available_partitions() -> Vec<String> {
         let slot_suffix = get_slot_suffix(false);
-        let candidates = vec!["boot", "init_boot", "vendor_boot"];
+        let candidates = vec!["boot", "init_boot", "vendor_boot", "ramdisk"];
         candidates
             .into_iter()
             .filter(|name| Path::new(&format!("/dev/block/by-name/{name}{slot_suffix}")).exists())
@@ -503,7 +535,7 @@ pub struct BootPatchArgs {
     #[arg(long, default_value = None)]
     pub kmi: Option<String>,
 
-    /// target partition override (init_boot | boot | vendor_boot)
+    /// target partition override (init_boot | boot | vendor_boot | ramdisk)
     #[cfg(target_os = "android")]
     #[arg(long, default_value = None)]
     pub partition: Option<String>,
