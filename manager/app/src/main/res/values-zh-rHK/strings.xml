@@ -81,7 +81,7 @@
     <string name="reboot_edl">重啟至 EDL</string>
     <string name="about">關於</string>
     <string name="module_uninstall_confirm">是否解除安裝 %s 模組？</string>
-    <string name="metamodule_uninstall_confirm">是否解除安裝 %s 模組？這將影響所有模組，且 meta 模組提供的功能（如掛載）將失效</string>
+    <string name="metamodule_uninstall_confirm">是否解除安裝 %s 模組？這將影響所有模組，且掛載等 meta 模組功能將失效</string>
     <string name="module_uninstall_success">已解除安裝 %s</string>
     <string name="module_uninstall_failed">無法解除安裝：%s</string>
     <string name="module_version">版本</string>
