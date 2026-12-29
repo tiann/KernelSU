@@ -41,8 +41,15 @@ internal val LocalRailCenterObstructionStart = compositionLocalOf<() -> Dp> { { 
 private val LocalRailInsets = compositionLocalOf<RailInsets?> { null }
 
 @Composable
-internal fun miuixSafeInsets(): WindowInsets =
-    WindowInsets.systemBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout)
+internal fun miuixSafeInsets(): WindowInsets {
+    val systemBars = WindowInsets.systemBars
+    val captionBar = WindowInsets.captionBar
+    val displayCutout = WindowInsets.displayCutout
+    return remember(systemBars, captionBar, displayCutout) {
+        systemBars.union(captionBar).union(displayCutout)
+            .union(WindowInsets(top = GlassNavigationRailDefaults.MinTopInset))
+    }
+}
 
 @Composable
 internal fun miuixPageHorizontalInsets(): WindowInsets {
@@ -135,8 +142,6 @@ internal fun NavigationRailMiuix(
             selectedIndex = mainState.selectedPage,
             onSelect = { mainState.animateToPage(it) },
             backdrop = backdrop,
-            modifier = Modifier.windowInsetsPadding(miuixSafeInsets()),
-            defaultWindowInsetsPadding = false,
             state = state,
             expandContentDescription = stringResource(R.string.nav_rail_expand),
             collapseContentDescription = stringResource(R.string.nav_rail_collapse),

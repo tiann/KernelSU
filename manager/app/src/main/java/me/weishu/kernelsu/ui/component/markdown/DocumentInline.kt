@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -46,10 +47,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.gallatinapps.syntaxmp.spans.SyntaxTokenSpan
@@ -65,6 +70,8 @@ private sealed interface InlinePart {
     class Anchor(val element: Element) : InlinePart
 }
 
+internal data class DocumentTextExclusion(val width: Int, val height: Int, val imageOnLeft: Boolean)
+
 @Composable
 internal fun DocumentText(
     nodes: List<Node>,
@@ -73,6 +80,7 @@ internal fun DocumentText(
     modifier: Modifier = Modifier,
     preserveWhitespace: Boolean = false,
     codeHighlights: Map<TextNode, List<SyntaxTokenSpan>> = emptyMap(),
+    exclusion: DocumentTextExclusion? = null,
 ) {
     val parts = remember(nodes, renderer.palette, preserveWhitespace, codeHighlights) {
         InlineParser(renderer.palette, preserveWhitespace, codeHighlights).parse(nodes)
@@ -108,10 +116,10 @@ internal fun DocumentText(
                 // Let each line reserve the height of its image placeholders when badges wrap.
                 style.copy(textAlign = align, lineHeight = TextUnit.Unspecified)
             }
-            RenderInline(parts, renderer, imageStyle, objects, Modifier.fillMaxWidth(), preserveWhitespace)
+            RenderInline(parts, renderer, imageStyle, objects, Modifier.fillMaxWidth(), preserveWhitespace, exclusion)
         }
     } else {
-        RenderInline(parts, renderer, style, emptyMap(), modifier, preserveWhitespace)
+        RenderInline(parts, renderer, style, emptyMap(), modifier, preserveWhitespace, exclusion)
     }
 }
 
@@ -123,6 +131,7 @@ private fun RenderInline(
     images: Map<Int, InlineTextContent>,
     modifier: Modifier,
     preserveWhitespace: Boolean,
+    exclusion: DocumentTextExclusion?,
 ) {
     val extra = if (parts.none { it is InlinePart.Ruby || it is InlinePart.Check }) emptyMap() else {
         val objects = mutableMapOf<Int, InlineTextContent>()
@@ -160,11 +169,6 @@ private fun RenderInline(
         objects
     }
     val annotated = remember(parts, renderer) { annotate(parts, renderer) }
-    val request = renderer.requestFor(annotated.anchors.keys)
-    if (annotated.text.isEmpty()) {
-        if (annotated.anchors.isNotEmpty()) Box(modifier.then(documentAnchor(request)).height(1.dp))
-        return
-    }
     val inlineContent = remember(images, extra) {
         val objects = when {
             images.isEmpty() -> extra
@@ -173,16 +177,111 @@ private fun RenderInline(
         }
         if (objects.isEmpty()) emptyMap() else objects.mapKeys { it.key.toString() }
     }
+    if (exclusion != null && annotated.text.isNotEmpty()) {
+        DocumentWrappedText(annotated, renderer, style, inlineContent, exclusion, modifier)
+    } else {
+        DocumentTextFragment(annotated, renderer, style, inlineContent, modifier, preserveWhitespace)
+    }
+}
+
+@Composable
+private fun DocumentWrappedText(
+    annotated: AnnotatedDocument,
+    renderer: DocumentRenderer,
+    style: TextStyle,
+    inlineContent: Map<String, InlineTextContent>,
+    exclusion: DocumentTextExclusion,
+    modifier: Modifier,
+) {
+    val layout = if (exclusion.width > 0) {
+        val placeholders = remember(annotated.objects, inlineContent) {
+            annotated.objects.map { (id, start, end) ->
+                AnnotatedString.Range(inlineContent.getValue(id).placeholder, start, end)
+            }
+        }
+        rememberTextMeasurer(cacheSize = 1).measure(
+            text = annotated.text,
+            style = style,
+            placeholders = placeholders,
+            constraints = Constraints.fixedWidth(exclusion.width),
+        )
+    } else null
+    val split = if (layout == null) 0 else {
+        var line = 0
+        while (line < layout.lineCount && layout.getLineTop(line) < exclusion.height) line++
+        // An inline image wider than the available space must also clear the float.
+        val oversized = layout.placeholderRects.indexOfFirst { it != null && it.width > exclusion.width }
+        if (oversized >= 0) line = minOf(line, layout.getLineForOffset(annotated.objects[oversized].start))
+        if (line == layout.lineCount) annotated.text.length else layout.getLineStart(line)
+    }
+    val hasNarrowText = split > 0
+    val hasFullText = split < annotated.text.length
+    val wrappedStyle = if (hasNarrowText && hasFullText && layout != null) {
+        val direction = if (layout.getParagraphDirection(0) == ResolvedTextDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
+        style.copy(textDirection = direction)
+    } else style
+
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            if (hasNarrowText) {
+                DocumentTextFragment(annotated, renderer, wrappedStyle, inlineContent, end = split)
+            }
+            if (hasFullText) {
+                DocumentTextFragment(annotated, renderer, wrappedStyle, inlineContent, start = split)
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val narrow = if (hasNarrowText) measurables.first().measure(Constraints.fixedWidth(exclusion.width)) else null
+        val full = if (hasFullText) measurables.last().measure(Constraints.fixedWidth(width)) else null
+        val fullTop = maxOf(narrow?.height ?: 0, exclusion.height)
+        val height = if (full != null) fullTop + full.height else narrow?.height ?: 0
+        layout(width, constraints.constrainHeight(height)) {
+            narrow?.place(if (exclusion.imageOnLeft) width - exclusion.width else 0, 0)
+            full?.place(0, fullTop)
+        }
+    }
+}
+
+@Composable
+private fun DocumentTextFragment(
+    annotated: AnnotatedDocument,
+    renderer: DocumentRenderer,
+    style: TextStyle,
+    inlineContent: Map<String, InlineTextContent>,
+    modifier: Modifier = Modifier,
+    preserveWhitespace: Boolean = false,
+    start: Int = 0,
+    end: Int = annotated.text.length,
+) {
+    val text = remember(annotated, start, end) {
+        if (start == 0 && end == annotated.text.length) annotated.text
+        else {
+            // A hard break used as the split is represented by the boundary between the two layouts.
+            val textEnd = if (end < annotated.text.length && end > start + 1 && annotated.text[end - 1] == '\n') end - 1 else end
+            annotated.text.subSequence(start, textEnd)
+        }
+    }
+    val request = renderer.requestFor(annotated.anchors.keys)
+    val offset = request?.let { annotated.anchors[it.destination.element] }?.takeIf {
+        it >= start && (it < end || end == annotated.text.length)
+    }
+    val activeRequest = request.takeIf { offset != null }
+    if (text.isEmpty()) {
+        if (offset != null) Box(modifier.then(documentAnchor(activeRequest)).height(1.dp))
+        return
+    }
     val textLayout = remember { mutableStateOf<TextLayoutResult?>(null) }
-    val bounds = request?.let { annotated.anchors[it.destination.element] }?.let { offset ->
-        textLayout.value?.takeIf { it.layoutInput.text.text == annotated.text.text }?.getCursorRect(offset)?.inflate(1f)
+    val bounds = offset?.let {
+        textLayout.value?.takeIf { it.layoutInput.text.text == text.text }?.getCursorRect((it - start).coerceAtMost(text.length))?.inflate(1f)
     }
     BasicText(
-        text = annotated.text,
+        text = text,
         modifier = (if (preserveWhitespace) modifier else modifier.fillMaxWidth())
-            .then(documentAnchor(request, bounds, waitForBounds = true))
+            .then(documentAnchor(activeRequest, bounds, waitForBounds = true))
             .then(if (annotated.code.isEmpty()) Modifier else Modifier.drawWithCache {
-                val layout = textLayout.value?.takeIf { it.layoutInput.text.text == annotated.text.text }
+                val layout = textLayout.value?.takeIf { it.layoutInput.text.text == text.text }
                     ?: return@drawWithCache onDrawBehind {}
                 val horizontal = 4.dp.toPx()
                 val vertical = 1.dp.toPx()
@@ -190,11 +289,14 @@ private fun RenderInline(
                 val textWidth = size.width
                 val backgrounds = buildList {
                     for (range in annotated.code) {
-                        val firstLine = layout.getLineForOffset(range.first)
-                        val lastLine = layout.getLineForOffset(range.last)
+                        val first = maxOf(0, range.first - start)
+                        val last = minOf(text.lastIndex, range.last - start)
+                        if (first > last) continue
+                        val firstLine = layout.getLineForOffset(first)
+                        val lastLine = layout.getLineForOffset(last)
                         for (line in firstLine..lastLine) {
-                            val start = maxOf(range.first, layout.getLineStart(line))
-                            val end = minOf(range.last + 1, layout.getLineEnd(line, visibleEnd = true))
+                            val start = maxOf(first, layout.getLineStart(line))
+                            val end = minOf(last + 1, layout.getLineEnd(line, visibleEnd = true))
                             if (start >= end) continue
                             // A selection path can extend to the line edge at a soft wrap.
                             var left = Float.POSITIVE_INFINITY
@@ -226,12 +328,25 @@ private fun RenderInline(
     )
 }
 
-private class AnnotatedDocument(val text: AnnotatedString, val anchors: Map<Element, Int>, val code: List<IntRange>)
+private class AnnotatedDocument(
+    val text: AnnotatedString,
+    val anchors: Map<Element, Int>,
+    val code: List<IntRange>,
+    val objects: List<AnnotatedString.Range<String>>,
+)
 
 private fun annotate(parts: List<InlinePart>, renderer: DocumentRenderer): AnnotatedDocument {
     val anchors = mutableMapOf<Element, Int>()
     val code = mutableListOf<IntRange>()
+    var objects: MutableList<AnnotatedString.Range<String>>? = null
     val text = AnnotatedString.Builder()
+    fun appendObject(index: Int, label: String) {
+        val id = index.toString()
+        val start = text.length
+        text.appendInlineContent(id, label)
+        val ranges = objects ?: mutableListOf<AnnotatedString.Range<String>>().also { objects = it }
+        ranges.add(AnnotatedString.Range(id, start, text.length))
+    }
     var link: String? = null
     var linkStart = 0
     fun linkTo(href: String?) {
@@ -267,20 +382,20 @@ private fun annotate(parts: List<InlinePart>, renderer: DocumentRenderer): Annot
             is InlinePart.Image -> {
                 linkTo(null)
                 val element = if (part.element.normalName() == "picture") part.element.selectFirst("img") else part.element
-                text.appendInlineContent(index.toString(), element?.attr("alt")?.takeIf(String::isNotBlank) ?: "\uFFFC")
+                appendObject(index, element?.attr("alt")?.takeIf(String::isNotBlank) ?: "\uFFFC")
             }
             is InlinePart.Ruby -> {
                 linkTo(part.href)
-                text.appendInlineContent(index.toString(), part.base)
+                appendObject(index, part.base)
             }
             is InlinePart.Check -> {
                 linkTo(null)
-                text.appendInlineContent(index.toString(), if (part.checked) "\u2611" else "\u2610")
+                appendObject(index, if (part.checked) "\u2611" else "\u2610")
             }
         }
     }
     linkTo(null)
-    return AnnotatedDocument(text.toAnnotatedString(), anchors, code)
+    return AnnotatedDocument(text.toAnnotatedString(), anchors, code, objects.orEmpty())
 }
 
 @Composable

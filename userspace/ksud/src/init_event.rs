@@ -58,6 +58,8 @@ pub fn on_post_fs_data() -> Result<()> {
         return Ok(());
     }
 
+    crate::module::init_module_dirs();
+
     let safe_mode = crate::utils::is_safe_mode();
     let wait = ScriptWait::Until(Instant::now() + defs::BOOT_STAGE_TIMEOUT);
 

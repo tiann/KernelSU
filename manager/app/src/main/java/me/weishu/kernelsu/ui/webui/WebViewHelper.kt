@@ -18,11 +18,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.R
-import me.weishu.kernelsu.data.model.AppInfo
+import me.weishu.kernelsu.data.model.InstalledPackage
 import me.weishu.kernelsu.data.repository.ModuleRepositoryImpl
 import me.weishu.kernelsu.ui.util.AppIconCache
 import me.weishu.kernelsu.ui.util.createRootShell
@@ -37,12 +39,24 @@ private const val KSU_SCHEME = "ksu"
 private const val ICON_HOST = "icon"
 private const val INTERNAL_BLOB_DOWNLOAD_HOST = "blob-download.kernelsu.internal"
 
+// Workaround: https://chromium-review.googlesource.com/c/chromium/src/+/9053421
+private const val RETAIN_BRIDGE_WRAPPERS = """
+    (() => {
+        const ksu = window.ksu;
+        if (!ksu) return;
+        const io = ksu.io();
+        Object.defineProperty(window, Symbol(), {
+            value: [io, ksu.pm(), io?.FileInputStream(), io?.FileOutputStream(), io?.RandomAccessFile()]
+        });
+    })();
+"""
+
 private fun loadDownloadJs(context: Context): String {
     return context.assets.open("webview/download.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
 }
 
-internal fun webUIApps(): List<AppInfo> = runBlocking {
-    SuperUserViewModel.loadApps(useCache = true).getOrNull()?.first.orEmpty()
+internal fun webUIPackages(): List<InstalledPackage> = runBlocking {
+    SuperUserViewModel.loadApps(useCache = true).getOrNull()?.webUIPackages.orEmpty()
 }
 
 fun Activity.setTaskDescription(label: String) {
@@ -127,9 +141,9 @@ internal suspend fun prepareWebView(
                     if (url.scheme.equals(KSU_SCHEME, ignoreCase = true) && url.host.equals(ICON_HOST, ignoreCase = true)) {
                         val packageName = url.path?.substring(1)
                         if (!packageName.isNullOrEmpty()) {
-                            val appInfo = webUIApps()
+                            val appInfo = webUIPackages()
                                 .find { it.packageName == packageName }
-                                ?.packageInfo?.applicationInfo
+                                ?.applicationInfo
                             if (appInfo != null) {
                                 val icon = AppIconCache.loadIconSync(activity, appInfo.withMainUserUid(activity), 512)
                                 val stream = ByteArrayOutputStream()
@@ -213,6 +227,13 @@ internal suspend fun prepareWebView(
             webUIState.webView = webView
             webView.addJavascriptInterface(webviewInterface, "ksu")
             webView.addJavascriptInterface(downloadInterface, "ksu_download")
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    RETAIN_BRIDGE_WRAPPERS,
+                    setOf("https://$WEB_DOMAIN"),
+                )
+            }
             webView.setDownloadListener { url, _, _, _, _ ->
                 if (Uri.parse(url).host != INTERNAL_BLOB_DOWNLOAD_HOST) {
                     downloadInterface.openExternal(url)

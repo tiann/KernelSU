@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -19,7 +18,6 @@ import android.view.Window
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -50,6 +48,13 @@ import java.util.concurrent.CompletableFuture
 class WebViewInterface(private val state: WebUIState) {
     private val webView get() = state.webView
     private val modDir get() = state.modDir
+
+    // loadUrl("javascript:...") is subject to Chromium's URL length limit and URL-decodes the payload.
+    private fun evaluateJavascript(script: String) {
+        webView?.post {
+            webView?.evaluateJavascript(script, null)
+        }
+    }
 
     @JavascriptInterface
     fun exec(cmd: String): String {
@@ -93,14 +98,12 @@ class WebViewInterface(private val state: WebUIState) {
         val stderr = result.err.joinToString(separator = "\n")
 
         val jsCode =
-            "javascript: (function() { try { ${callbackFunc}(${result.code}, ${
+            "(function() { try { ${callbackFunc}(${result.code}, ${
                 JSONObject.quote(
                     stdout
                 )
             }, ${JSONObject.quote(stderr)}); } catch(e) { console.error(e); } })();"
-        webView?.post {
-            webView?.loadUrl(jsCode)
-        }
+        evaluateJavascript(jsCode)
     }
 
     @JavascriptInterface
@@ -123,14 +126,12 @@ class WebViewInterface(private val state: WebUIState) {
 
         val emitData = fun(name: String, data: String) {
             val jsCode =
-                "javascript: (function() { try { ${callbackFunc}.${name}.emit('data', ${
+                "(function() { try { ${callbackFunc}.${name}.emit('data', ${
                     JSONObject.quote(
                         data
                     )
                 }); } catch(e) { console.error('emitData', e); } })();"
-            webView?.post {
-                webView?.loadUrl(jsCode)
-            }
+            evaluateJavascript(jsCode)
         }
 
         val stdout = object : CallbackList<String>(UiThreadHandler::runAndWait) {
@@ -151,25 +152,22 @@ class WebViewInterface(private val state: WebUIState) {
         }
 
         completableFuture.thenAccept { result ->
-            val emitExitCode =
-                $$"javascript: (function() { try { $${callbackFunc}.emit('exit', $${result.code}); } catch(e) { console.error(`emitExit error: ${e}`); } })();"
-            webView?.post {
-                webView?.loadUrl(emitExitCode)
-            }
-
             if (result.code != 0) {
                 val emitErrCode =
-                    "javascript: (function() { try { var err = new Error(); err.exitCode = ${result.code}; err.message = ${
+                    "(function() { try { var err = new Error(); err.exitCode = ${result.code}; err.message = ${
                         JSONObject.quote(
                             result.err.joinToString(
                                 "\n"
                             )
                         )
                     };${callbackFunc}.emit('error', err); } catch(e) { console.error('emitErr', e); } })();"
-                webView?.post {
-                    webView?.loadUrl(emitErrCode)
-                }
+                evaluateJavascript(emitErrCode)
             }
+
+            // The WebUI library removes the callback on exit
+            val emitExitCode =
+                $$"(function() { try { $${callbackFunc}.emit('exit', $${result.code}); } catch(e) { console.error(`emitExit error: ${e}`); } })();"
+            evaluateJavascript(emitExitCode)
         }.whenComplete { _, _ ->
             try {
                 shell.close()
@@ -230,47 +228,19 @@ class WebViewInterface(private val state: WebUIState) {
 
     @Deprecated("Use ksu.pm().listPackages() instead")
     @JavascriptInterface
-    fun listPackages(type: String): String {
-        val packageNames = webUIApps()
-            .filter { appInfo ->
-                if (appInfo.special) return@filter false
-                val flags = appInfo.packageInfo.applicationInfo?.flags ?: 0
-                when (type.lowercase()) {
-                    "system" -> (flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    "user" -> (flags and ApplicationInfo.FLAG_SYSTEM) == 0
-                    else -> true
-                }
-            }
-            .map { it.packageName }
-            .sorted()
-
-        val jsonArray = JSONArray()
-        for (pkgName in packageNames) {
-            jsonArray.put(pkgName)
-        }
-        return jsonArray.toString()
-    }
+    fun listPackages(type: String): String = JSONArray(KsuPm.packageNames(type).sorted()).toString()
 
     @Deprecated("Use ksu.pm().getPackagesInfo() instead")
     @JavascriptInterface
     fun getPackagesInfo(packageNamesJson: String): String {
         val packageNames = JSONArray(packageNamesJson)
         val jsonArray = JSONArray()
-        val appMap = webUIApps().filterNot { it.special }.associateBy { it.packageName }
+        val appMap = webUIPackages().associateBy { it.packageName }
         for (i in 0 until packageNames.length()) {
             val pkgName = packageNames.getString(i)
-            val appInfo = appMap[pkgName]
-            if (appInfo != null) {
-                val pkg = appInfo.packageInfo
-                val app = pkg.applicationInfo
-                val obj = JSONObject()
-                obj.put("packageName", pkg.packageName)
-                obj.put("versionName", pkg.versionName ?: "")
-                obj.put("versionCode", PackageInfoCompat.getLongVersionCode(pkg))
-                obj.put("appLabel", appInfo.label)
-                obj.put("isSystem", app?.let { (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0 } ?: JSONObject.NULL)
-                obj.put("uid", app?.uid ?: JSONObject.NULL)
-                jsonArray.put(obj)
+            val pkg = appMap[pkgName]
+            if (pkg != null) {
+                jsonArray.put(KsuPm.buildInfo(pkg))
             } else {
                 val obj = JSONObject()
                 obj.put("packageName", pkgName)

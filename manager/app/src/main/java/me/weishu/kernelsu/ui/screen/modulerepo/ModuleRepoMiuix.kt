@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -60,7 +62,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
@@ -1208,27 +1212,35 @@ fun ModuleRepoDetailScreenMiuix(
             val backgroundVisible by remember(backgroundAlpha) {
                 derivedStateOf { backgroundAlpha() > 0.001f }
             }
+            var tabHeightPx by remember { mutableIntStateOf(0) }
             Box {
-                // Miuix ties its expandable bar's background opacity to title collapse.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer { alpha = backgroundAlpha() }
-                        .then(
-                            if (backdrop != null) {
-                                Modifier.progressiveTextureBlur(
-                                    backdrop = backdrop,
-                                    shape = RectangleShape,
-                                    blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
-                                    gradient = ProgressiveBlur.Top.copy(curve = 0.6f),
-                                    enabled = backgroundVisible,
-                                )
-                            } else {
-                                Modifier
-                            },
+                // The pager drives opacity independently of title collapse. Only the background
+                // extends beyond the measured bar, so the pager's content padding stays unchanged.
+                if (backgroundVisible) {
+                    BoxWithConstraints(Modifier.matchParentSize()) {
+                        val overhang = if (blurActive) GlassTopAppBarDefaults.ProgressiveBlurOverhang else 0.dp
+                        val bandHeight = maxHeight + overhang
+                        val blurModifier = if (backdrop != null) {
+                            val bandHeightPx = with(LocalDensity.current) { bandHeight.roundToPx() }
+                            val startFraction = (tabHeightPx.toFloat() / bandHeightPx).coerceIn(0f, 0.95f)
+                            Modifier.progressiveTextureBlur(
+                                backdrop = backdrop,
+                                shape = RectangleShape,
+                                blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
+                                gradient = ProgressiveBlur.Top.copy(startFraction = startFraction),
+                            )
+                        } else Modifier
+                        Spacer(
+                            Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight(Alignment.Top, unbounded = true)
+                                .height(bandHeight)
+                                .graphicsLayer { alpha = backgroundAlpha() }
+                                .then(blurModifier)
+                                .background(scrim),
                         )
-                        .background(scrim),
-                )
+                    }
+                }
                 GlassTopAppBar(
                     expandable = !shouldShowSplitPane(),
                     backdrop = backdrop,
@@ -1268,6 +1280,7 @@ fun ModuleRepoDetailScreenMiuix(
                                 scope.launch { pagerState.springAnimateToPage(index) }
                             },
                             modifier = Modifier
+                                .onSizeChanged { tabHeightPx = it.height }
                                 .padding(horizontal = 12.dp)
                                 .padding(top = 6.dp, bottom = 12.dp),
                         )

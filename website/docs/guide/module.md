@@ -1,5 +1,5 @@
 ---
-description: Guide to developing KernelSU modules, including module layout, module.prop, the customize.sh installer, boot scripts, and late-load mode.
+description: Guide to developing KernelSU modules, including module layout, module.prop, the customize.sh installer, boot scripts, soft reboot, and late-load mode.
 ---
 
 # Module guide
@@ -75,6 +75,7 @@ A KernelSU module is a folder placed in `/data/adb/modules` with the structure b
 │   ├── post-mount.sh       <--- This script will be executed in post-mount
 │   ├── service.sh          <--- This script will be executed in late_start service
 │   ├── boot-completed.sh   <--- This script will be executed on boot completed
+│   ├── emulated-soft-reboot.sh <--- This script will be executed during soft reboot
 |   ├── uninstall.sh        <--- This script will be executed when KernelSU removes your module
 |   ├── action.sh           <--- This script will be executed when user click the Action button in KernelSU app
 │   ├── system.prop         <--- Properties in this file will be loaded as system properties by resetprop
@@ -553,6 +554,30 @@ start user apps (autostart)
 ```
 
 If you're interested in Android Init Language, it's recommended to read its [documentation](https://android.googlesource.com/platform/system/core/+/master/init/README.md).
+
+## Soft reboot {#soft-reboot}
+
+KernelSU supports an emulated soft reboot (`ksud soft-reboot`, or **Soft restart** in the Manager) that restarts Android userspace and re-runs the userspace boot stages without rebooting the kernel. This applies pending module installations, updates, removals, and enable/disable changes, including in [late-load mode](#late-load-mode) where a full reboot would unload the kernel module.
+
+```txt
+ksud soft-reboot:
+  1. Reset sys.boot_completed to 0
+  2. Run emulated-soft-reboot stage (blocking, up to 5s)
+  3. Stop Android userspace services (stop) and wait for them to exit
+  4. Run post-fs-data stage (module updates/removals, sepolicy.rule,
+     post-fs-data.sh, system.prop, metamount.sh, post-mount.sh)
+  5. Start Android userspace services (start)
+  6. Run service stage (non-blocking)
+  7. Wait for sys.boot_completed and run boot-completed stage (non-blocking)
+```
+
+Because init is not restarted, `preinit` and `initrc` injection do not re-run during a soft reboot (changes to them take effect on the next full reboot), and previously loaded `sepolicy.rule` statements remain active in the kernel while new rules are added.
+
+### emulated-soft-reboot.sh
+
+Modules can provide an `emulated-soft-reboot.sh` script to clean up (for example, stopping daemons or releasing resources) before userspace services are stopped and `post-fs-data` runs again. General executable scripts can also be placed in `/data/adb/emulated-soft-reboot.d/`.
+
+Scripts run in the global mount namespace under BusyBox `ash` Standalone Mode with the standard module script environment variables, in the usual stage order: `emulated-soft-reboot.d/` -> metamodule -> enabled regular modules. All scripts in this stage share a 5-second timeout; once it expires, `ksud` stops waiting without killing scripts that are still running.
 
 ## Late-load mode {#late-load-mode}
 

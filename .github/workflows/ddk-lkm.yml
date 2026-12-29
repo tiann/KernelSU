@@ -10,7 +10,7 @@ on:
       ddk_release:
         description: 'DDK release version'
         required: false
-        default: '20260828'
+        default: '20261202'
         type: string
       package_name:
         description: 'package name of manager'
@@ -104,7 +104,10 @@ jobs:
         unset ARCH
         unset CROSS_COMPILE
         export ARCH=x86_64
+        # Generation-split KMIs (e.g. android17-6.18-kg6) select the ddk image;
+        # inside it the source tree is named after the plain KMI.
         kmi=${{ inputs.kmi }}
+        kmi=${kmi%-kg*}
         pushd /opt/ddk/src/$kmi
         export KDIR=/opt/ddk/kdir-x64/$kmi
 
