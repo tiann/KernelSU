@@ -37,7 +37,7 @@
     <string name="module_version">Versão</string>
     <string name="module_author">Autor</string>
     <string name="show_system_apps">Mostrar apps do sistema</string>
-    <string name="send_log">Reportar registos</string>
+    <string name="send_log">Enviar registos</string>
     <string name="safe_mode">Modo de segurança</string>
     <string name="reboot_to_apply">Reinicie para aplicar</string>
     <string name="module_magisk_conflict">Os módulos estão indisponíveis devido a um conflito com o Magisk!</string>
@@ -47,12 +47,12 @@
     <string name="home_support_title">Apoie-nos</string>
     <string name="home_support_content">O KernelSU sempre foi e será gratuito e de código aberto. Ainda assim, pode ajudar-nos com um pequeno donativo.</string>
     <string name="about_source_code"><![CDATA[Veja o código-fonte em %1$s<br/>Junte-se ao nosso canal no %2$s]]></string>
-    <string name="profile" translatable="false">Perfil do Aplicativo</string>
+    <string name="profile" translatable="false">Perfil da aplicação</string>
     <string name="profile_default">Predefinição</string>
     <string name="profile_template">Modelo</string>
     <string name="profile_custom">Personalizado</string>
     <string name="profile_name">Nome do perfil</string>
-    <string name="profile_namespace">Montar namespace</string>
+    <string name="profile_namespace">Namespace de montagem</string>
     <string name="profile_namespace_inherited">Herdado</string>
     <string name="profile_namespace_global">Global</string>
     <string name="profile_namespace_individual">Individual</string>
@@ -60,9 +60,9 @@
     <string name="profile_capabilities">Capacidades</string>
     <string name="profile_selinux_context">Contexto do SELinux</string>
     <string name="profile_umount_modules">Desmontar módulos</string>
-    <string name="failed_to_update_app_profile">Falha ao atualizar o Perfil do Aplicativo para %s</string>
+    <string name="failed_to_update_app_profile">Falha ao atualizar o Perfil da aplicação para %s</string>
     <string name="settings_umount_modules_default">Desmontar módulos por predefinição</string>
-    <string name="settings_umount_modules_default_summary">O valor predefinido global para \"Desmontar módulos\" no Perfil do Aplicativo. Se ativado, remove todas as modificações dos módulos no sistema para apps que não têm um perfil definido.</string>
+    <string name="settings_umount_modules_default_summary">O valor predefinido global para \"Desmontar módulos\" no Perfil da aplicação. Se ativado, remove todas as modificações dos módulos no sistema para apps que não têm um perfil definido.</string>
     <string name="profile_umount_modules_summary">Ativar esta opção permite que o KernelSU reponha quaisquer ficheiros modificados pelos módulos para este app.</string>
     <string name="profile_selinux_domain">Domínio</string>
     <string name="profile_selinux_rules">Regras</string>
@@ -92,10 +92,10 @@
     <string name="app_profile_template_save_failed">Falha ao guardar o modelo</string>
     <string name="app_profile_template_edit">Editar modelo</string>
     <string name="app_profile_template_id">ID</string>
-    <string name="settings_profile_template">Modelo do Perfil do Aplicativo</string>
+    <string name="settings_profile_template">Modelo do Perfil da aplicação</string>
     <string name="app_profile_template_description">Descrição</string>
     <string name="app_profile_template_save">Guardar</string>
-    <string name="settings_profile_template_summary">Faça a gestão do modelo local e online do Perfil do Aplicativo</string>
+    <string name="settings_profile_template_summary">Faça a gestão do modelo local e online do Perfil da aplicação</string>
     <string name="app_profile_template_delete">Eliminar</string>
     <string name="app_profile_template_import_empty">A área de transferência está vazia!</string>
     <string name="app_profile_template_view">Ver modelo</string>
@@ -138,10 +138,10 @@
     <string name="confirm">Confirmar</string>
     <string name="su_not_allowed">Não foi possível conceder acesso de SuperUtilizador a %s</string>
     <string name="module_install_prompt_with_name">Os seguintes módulos serão instalados: %1$s</string>
-    <string name="settings_sucompat">Redirecionar binário su</string>
-    <string name="settings_sucompat_summary">Permite que aplicações com permissão de Superutilizador no Perfil do App obtenham uma shell de superutilizador ao executar /system/bin/su; apenas eficaz para novos processos.</string>
-    <string name="settings_kernel_umount">Desmontar kernel</string>
-    <string name="settings_kernel_umount_summary">Comportamento de desmontagem ao nível do kernel controlado pelo KernelSU</string>
+    <string name="settings_sucompat">Comando SU clássico</string>
+    <string name="settings_sucompat_summary">Permite o acesso root através de /system/bin/su, em novos processos</string>
+    <string name="settings_kernel_umount">Desmontagem pelo kernel</string>
+    <string name="settings_kernel_umount_summary">Desmonta os módulos a partir do kernel, conforme o Perfil da aplicação</string>
     <string name="profile_flags_desc_no_new_privs">Impede uma escalada adicional de privilégios via KernelSU no contexto deste perfil root.</string>
     <string name="install_force_backup">Fazer cópia de segurança como imagem original</string>
     <string name="install_force_backup_summary">Certifique-se de que a imagem de boot selecionada é a imagem original</string>
@@ -215,7 +215,6 @@
     <string name="settings_pager_gesture_mode">Modo de gesto do paginador</string>
     <string name="settings_pager_gesture_native">Predefinição</string>
     <string name="settings_pager_gesture_cross_axis">Eixo cruzado</string>
-    <string name="settings_pager_gesture_ios_like">Estilo iOS</string>
     <string name="settings_module_check_update">Procurar atualizações de módulos</string>
     <string name="home_pr_build_warning">Esta é uma build de depuração de PR. NÃO a use em produção!</string>
     <string name="home_pr_kernel_warning">O kernel foi compilado com suporte a assinatura de PR. Este não é um kernel de produção!</string>
@@ -264,7 +263,7 @@
     <string name="settings_page_scale">Escala da página</string>
     <string name="settings_page_scale_summary">Ajuste a escala global de apresentação.</string>
     <string name="settings_module_description_max_lines">Máximo de linhas da descrição do módulo</string>
-    <string name="settings_module_description_max_lines_summary">As descrições que excederem essa quantidade de linhas serão recolhidas automaticamente.</string>
+    <string name="settings_module_description_max_lines_summary">As descrições que excederem essa quantidade de linhas serão recolhidas automaticamente. Toque no cartão para expandir.</string>
     <string name="unit_lines">Linhas</string>
     <string name="settings_color_spec">Especificação de cor</string>
     <string name="settings_color_style">Estilo de cor</string>
@@ -306,9 +305,6 @@
     <string name="settings_enable_blur">Desfoque</string>
     <string name="settings_enable_blur_summary">Ativa o efeito de desfoque nas barras superior e inferior.</string>
     <string name="settings_floating_bottom_bar">Barra inferior flutuante</string>
-    <string name="settings_floating_bottom_bar_summary">Usa uma barra inferior flutuante no estilo Apple.</string>
-    <string name="settings_enable_glass">Vidro líquido</string>
-    <string name="settings_enable_glass_summary">Ativa o efeito de vidro líquido na barra inferior flutuante.</string>
     <string name="show_only_primary_user_apps">Mostrar apenas apps do utilizador principal</string>
     <string name="settings_auto_jailbreak">Jailbreak automático</string>
     <string name="settings_auto_jailbreak_summary">Usa o Magica automaticamente para escalar privilégios quando é detetado o SELinux Permissivo no arranque. Requer conceder a este app permissão de arranque automático.</string>
