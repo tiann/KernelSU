@@ -78,7 +78,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Filter
-import top.yukonga.miuix.kmp.icon.symbol.FingerprintFacePassword
+import top.yukonga.miuix.kmp.icon.symbol.Fingerprint
 import top.yukonga.miuix.kmp.icon.symbol.PhoneBackupRestore
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.Security2
@@ -562,7 +562,7 @@ private fun InfoCard(
                     content = systemInfo.deviceModel,
                 )
                 InfoText(
-                    icon = MiuixIcons.Symbol.FingerprintFacePassword.toImageVector(weight = SymbolWeights.Regular),
+                    icon = MiuixIcons.Symbol.Fingerprint.toImageVector(weight = SymbolWeights.Regular),
                     title = stringResource(R.string.home_fingerprint),
                     content = systemInfo.fingerprint,
                     bottomPadding = 0.dp,

@@ -138,7 +138,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.AppUninstall
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.icon.symbol.Undo
@@ -991,7 +991,7 @@ fun ModuleItem(
                         imageVector = if (module.remove) {
                             MiuixIcons.Symbol.Undo.toImageVector()
                         } else {
-                            MiuixIcons.Symbol.Delete.toImageVector()
+                            MiuixIcons.Symbol.AppUninstall.toImageVector()
                         },
                         tint = actionIconTint,
                         contentDescription = null

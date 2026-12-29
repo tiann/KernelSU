@@ -89,7 +89,9 @@ import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.material.GlassCapsule
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -158,7 +160,7 @@ internal fun GlassScreenSearch(
     val bandVisible by remember { derivedStateOf { currentOffset() > 0f } }
     val pillAlpha = animateFloatAsState(if (expanded && hasOverlap) 1f else 0f, tween(450, easing = LinearEasing), label = "searchPillMaterial")
     val barHeight = GlassSearchOverlayDefaults.BarHeight
-    val pillShape = remember(barHeight) { GlassShape(barHeight / 2) }
+    val pillShape = rememberSquircleShape(GlassCapsule)
     val blendColors = remember(colors.surface) { listOf(BlendColorEntry(colors.surface.copy(alpha = 0.3f))) }
 
     Box(
