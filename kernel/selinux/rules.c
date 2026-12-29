@@ -84,10 +84,6 @@ void apply_kernelsu_rules()
 
     db = &pol->policydb;
 
-    pol->latest_granting = old_pol->latest_granting + 1;
-    if (!ksu_set_original_types(db, backup_sepolicy ? &backup_sepolicy->policydb : NULL, pol->latest_granting))
-        pr_warn("failed to save original type metadata, use backup lookups\n");
-
     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
     ksu_permissive(db, KERNEL_SU_DOMAIN);
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
@@ -162,6 +158,15 @@ void apply_kernelsu_rules()
     // Allow system server kill su process
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
+
+    if (ksu_update_sepolicy_len(db, &old_pol->policydb)) {
+        ksu_destroy_sepolicy(pol);
+        goto out_unlock;
+    }
+
+    pol->latest_granting = old_pol->latest_granting + 1;
+    if (!ksu_set_original_types(db, backup_sepolicy ? &backup_sepolicy->policydb : NULL, pol->latest_granting))
+        pr_warn("failed to save original type metadata, use backup lookups\n");
 
     rcu_assign_pointer(selinux_state.policy, pol);
     synchronize_rcu();
@@ -521,6 +526,10 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         }
         cmd_index++;
     }
+
+    ret = ksu_update_sepolicy_len(db, &old_pol->policydb);
+    if (ret)
+        goto out_drop_new_policy;
 
     pol->latest_granting = old_pol->latest_granting + 1;
     if (!ksu_advance_original_types(db, &old_pol->policydb, old_pol->latest_granting, pol->latest_granting))
