@@ -11,25 +11,31 @@ const PREPARED_BOOTSTRAP_OBJECT: &str = ".lkm_image_bootstrap.o";
 
 fn get_git_version() -> Result<(u32, String), std::io::Error> {
     let output = Command::new("git")
-        .args(["rev-list", "--count", "HEAD"])
+        .args(["-c", "safe.directory=*", "rev-list", "--count", "HEAD"])
         .output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other("git rev-list failed"));
+    }
 
-    let output = output.stdout;
-    let version_code = String::from_utf8(output).expect("Failed to read git count stdout");
+    let version_code = String::from_utf8(output.stdout).expect("Failed to read git count stdout");
     let version_code: u32 = version_code
         .trim()
         .parse()
         .map_err(|_| std::io::Error::other("Failed to parse git count"))?;
     let version_code = 30000 + version_code;
 
-    let version_name = String::from_utf8(
-        Command::new("git")
-            .args(["describe", "--tags", "--always"])
-            .output()?
-            .stdout,
-    )
-    .map_err(|_| std::io::Error::other("Failed to read git describe stdout"))?;
-    let version_name = version_name.trim_start_matches('v').to_string();
+    let describe = Command::new("git")
+        .args(["-c", "safe.directory=*", "describe", "--tags", "--always"])
+        .output()?;
+    if !describe.status.success() {
+        return Err(std::io::Error::other("git describe failed"));
+    }
+    let version_name = String::from_utf8(describe.stdout)
+        .map_err(|_| std::io::Error::other("Failed to read git describe stdout"))?;
+    let version_name = version_name.trim().trim_start_matches('v').to_string();
+    if version_name.is_empty() {
+        return Err(std::io::Error::other("empty git describe output"));
+    }
     Ok((version_code, version_name))
 }
 

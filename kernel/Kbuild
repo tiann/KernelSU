@@ -145,16 +145,19 @@ MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # https://github.com/tiann/KernelSU/pull/316#issuecomment-1479043219
 GIT := $(shell PATH="$$PATH":/usr/bin:/usr/local/bin which git)
 ifneq ($(GIT),)
+GIT_SAFE := $(GIT) -c safe.directory='*'
 # Check if this is a git repository
 # Try to detect Git repo intelligently
-GIT_ROOT := $(shell cd $(MDIR) && $(GIT) rev-parse --show-toplevel 2>/dev/null)
+GIT_ROOT := $(shell cd $(MDIR) && $(GIT_SAFE) rev-parse --show-toplevel 2>/dev/null)
 ifneq ($(GIT_ROOT),)
-KERNEL_GIT_ROOT := $(shell cd $(srctree) && $(GIT) rev-parse --show-toplevel 2>/dev/null)
+KERNEL_GIT_ROOT := $(shell cd $(srctree) && $(GIT_SAFE) rev-parse --show-toplevel 2>/dev/null)
 ifneq ($(GIT_ROOT),$(KERNEL_GIT_ROOT))
 # Only set version if it's a different repo from kernel
-$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(GIT) fetch --unshallow 2>/dev/null || true)
-KSU_GIT_VERSION := $(shell cd $(GIT_ROOT) && $(GIT) rev-list --count HEAD 2>/dev/null)
+$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(GIT_SAFE) fetch --unshallow 2>/dev/null || true)
+KSU_GIT_VERSION := $(shell cd $(GIT_ROOT) && $(GIT_SAFE) rev-list --count HEAD 2>/dev/null)
+ifneq ($(KSU_GIT_VERSION),)
 KSU_GIT_VERSION_VALID := 1
+endif
 $(info -- KernelSU: Git repo detected at $(GIT_ROOT))
 endif
 endif
@@ -164,7 +167,10 @@ endif
 
 
 # Calculate version if git version is available
-ifdef KSU_GIT_VERSION_VALID
+ifdef KSU_VERSION
+$(info -- KernelSU version (override): $(KSU_VERSION))
+ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
+else ifdef KSU_GIT_VERSION_VALID
 # ksu_version: major * 10000 + git version + 200 for historical reasons
 $(eval KSU_VERSION=$(shell expr 30000 + $(KSU_GIT_VERSION)))
 $(info -- KernelSU version: $(KSU_VERSION))
