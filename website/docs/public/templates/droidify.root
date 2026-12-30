@@ -1,0 +1,96 @@
+{
+  "id": "droidify.root",
+  "name": "Droid-ify Root",
+  "author": "github@crnisamuraj",
+  "description": "Least-privilege enforcing SELinux profile for Droid-ify Root Installer (silent install, update, and uninstall via am/pm without full root access).",
+  "namespace": "INHERITED",
+  "uid": 0,
+  "gid": 2000,
+  "groups": [],
+  "capabilities": [
+    "CAP_DAC_READ_SEARCH"
+  ],
+  "context": "u:r:ksu_droidify:s0",
+  "rules": [
+    "type ksu_droidify domain",
+    "typeattribute ksu_droidify mlstrustedsubject",
+    "allow ksu_droidify ksu_droidify capability dac_read_search",
+    "allow ksu_droidify ksu_droidify process { getsched signal fork sigchld }",
+    "allow ksu_droidify ksu_droidify dir { read open search getattr }",
+    "allow ksu_droidify ksu_droidify lnk_file { read getattr }",
+    "allow ksu_droidify ksu_droidify file { read open getattr }",
+    "allow ksu_droidify ksu_droidify fifo_file { read write open getattr ioctl }",
+    "allow ksu_droidify adb_data_file dir search",
+    "allow ksu_droidify ksu_file file { read open execute map getattr }",
+    "allow ksu_droidify shell_exec file { read open execute execute_no_trans map getattr }",
+    "allow ksu_droidify toolbox_exec file { read open execute execute_no_trans map getattr }",
+    "allow ksu_droidify system_file file { read open execute execute_no_trans map getattr }",
+    "allow ksu_droidify system_file dir { read open search getattr }",
+    "allow ksu_droidify system_lib_file file { read open execute map getattr }",
+    "allow ksu_droidify system_lib_file dir { read open search getattr }",
+    "allow ksu_droidify system_linker_exec file { read open execute map getattr }",
+    "allow ksu_droidify null_device chr_file { read write open getattr ioctl }",
+    "allow ksu_droidify zero_device chr_file { read write open getattr ioctl }",
+    "allow ksu_droidify urandom_device chr_file { read open getattr ioctl }",
+    "allow ksu_droidify binder_device chr_file { read write open getattr ioctl map }",
+    "allow ksu_droidify servicemanager_prop file { read open map getattr }",
+    "allow ksu_droidify servicemanager binder { call transfer }",
+    "allow servicemanager ksu_droidify binder { call transfer }",
+    "allow servicemanager ksu_droidify fd use",
+    "allow servicemanager ksu_droidify dir { search read }",
+    "allow servicemanager ksu_droidify file { open read }",
+    "allow servicemanager ksu_droidify process getattr",
+    "allow ksu_droidify system_server binder { call transfer }",
+    "allow system_server ksu_droidify binder { call transfer }",
+    "allow system_server ksu_droidify fd use",
+    "allow system_server ksu_droidify fifo_file { read write getattr }",
+    "allow ksu_droidify activity_service service_manager find",
+    "allow ksu_droidify package_service service_manager find",
+    "allow ksu_droidify untrusted_app_all fd use",
+    "allow ksu_droidify untrusted_app_all fifo_file { read write getattr }",
+    "allow ksu_droidify untrusted_app_all unix_stream_socket { read write getattr }",
+    "allow ksu_droidify system_data_root_file dir { search getattr }",
+    "allow ksu_droidify system_userdir_file dir { search getattr }",
+    "allow ksu_droidify system_data_file dir { search getattr }",
+    "allow ksu_droidify system_data_file lnk_file { read getattr }",
+    "allow ksu_droidify app_data_file dir { search getattr }",
+    "allow ksu_droidify app_data_file file { read open getattr }"
+  ],
+  "locales": {
+    "zh_CN": {
+      "name": "Droid-ify Root",
+      "description": "适用于 Droid-ify Root 安装器的最小权限强制 SELinux 配置（通过 am/pm 实现静默安装、更新和卸载，无需完整 root 权限）。"
+    },
+    "zh_TW": {
+      "name": "Droid-ify Root",
+      "description": "適用於 Droid-ify Root 安裝程式的最小權限強制 SELinux 設定（透過 am/pm 實現靜默安裝、更新與解除安裝，無需完整 root 權限）。"
+    },
+    "ja": {
+      "name": "Droid-ify Root",
+      "description": "Droid-ify Root インストーラー向けの最小権限・強制 SELinux プロファイル（完全な root 権限なしで am/pm によるサイレントインストール・更新・アンインストールに対応）。"
+    },
+    "pt_BR": {
+      "name": "Droid-ify Root",
+      "description": "Perfil SELinux restritivo de privilégio mínimo para o instalador Root do Droid-ify (instalação, atualização e desinstalação silenciosas via am/pm sem acesso root completo)."
+    },
+    "it_IT": {
+      "name": "Droid-ify Root",
+      "description": "Profilo SELinux enforcing a privilegi minimi per il Root Installer di Droid-ify (installazione, aggiornamento e disinstallazione silenziosi tramite am/pm senza accesso root completo)."
+    },
+    "tr": {
+      "name": "Droid-ify Root",
+      "description": "Droid-ify Root Yükleyici için en az ayrıcalıklı zorlayıcı SELinux profili (tam root erişimi olmadan am/pm üzerinden sessiz kurulum, güncelleme ve kaldırma)."
+    },
+    "bn": {
+      "name": "Droid-ify Root",
+      "description": "Droid-ify রুট ইনস্টলারের জন্য ন্যূনতম অনুমতির enforcing SELinux প্রোফাইল (সম্পূর্ণ রুট অ্যাক্সেস ছাড়াই am/pm দিয়ে নীরব ইনস্টল, আপডেট ও আনইনস্টল)।"
+    },
+    "sr": {
+      "name": "Droid-ify Root",
+      "description": "SELinux enforcing profil sa minimalnim privilegijama za Droid-ify Root Installer (tiha instalacija, ažuriranje i deinstalacija putem am/pm bez punog root pristupa)."
+    }
+  },
+  "flags": [
+    "NO_NEW_PRIVS"
+  ]
+}
