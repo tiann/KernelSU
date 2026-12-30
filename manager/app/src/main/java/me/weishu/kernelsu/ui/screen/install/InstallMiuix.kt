@@ -310,12 +310,16 @@ private fun SelectInstallMethod(
     )
     val dialogTitle = stringResource(id = android.R.string.dialog_alert_title)
     val dialogContent = stringResource(id = R.string.install_inactive_slot_warning)
+    val directInstallDialog = rememberConfirmDialog(
+        onConfirm = { onSelected(InstallMethod.DirectInstall) }
+    )
+    val directInstallWarning = stringResource(id = R.string.direct_install_warning)
 
     val onClick = { option: InstallMethod ->
         when (option) {
             is InstallMethod.SelectFile -> onSelectBootImage()
             is InstallMethod.DownloadFile -> onDownloadFile()
-            is InstallMethod.DirectInstall -> onSelected(option)
+            is InstallMethod.DirectInstall -> directInstallDialog.showConfirm(dialogTitle, directInstallWarning)
             is InstallMethod.DirectInstallToInactiveSlot -> confirmDialog.showConfirm(dialogTitle, dialogContent)
         }
     }

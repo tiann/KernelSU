@@ -187,6 +187,7 @@
     <string name="enable_web_debugging">WebView debugging</string>
     <string name="enable_web_debugging_summary">Can be used to debug WebUI. Please enable only when needed.</string>
     <string name="direct_install">Direct install (Recommended)</string>
+    <string name="direct_install_warning">Direct install will flash the patched image to the boot/init_boot partition of this device. If the image is incompatible or the bootloader is locked, the device may fail to boot.\nContinue?</string>
     <string name="select_file">Select a file and patch</string>
     <string name="download_file">Download a file and patch</string>
     <string name="download_dialog_title">Enter URL</string>
