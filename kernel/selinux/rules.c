@@ -10,6 +10,7 @@
 #include "uapi/selinux.h"
 #include "klog.h" // IWYU pragma: keep
 #include "selinux.h"
+#include "feature/se_qi.h"
 #include "sepolicy.h"
 #include "ss/services.h"
 #include "linux/lsm_audit.h" // IWYU pragma: keep
@@ -49,6 +50,10 @@ void apply_kernelsu_rules()
 
     if (!getenforce()) {
         pr_info("SELinux permissive or disabled, apply rules!\n");
+    }
+
+    if (ksu_qi_apply_kernelsu_rules() == 0) {
+        return;
     }
 
     mutex_lock(&selinux_state.policy_mutex);
@@ -469,14 +474,23 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         pr_info("SELinux permissive or disabled when handle policy!\n");
     }
 
-    mutex_lock(&selinux_state.policy_mutex);
+    bool qi_mode = ksu_qi_active();
+    if (qi_mode) {
+        ret = ksu_qi_handle_sepolicy_begin(&pol, &old_pol);
+        if (ret) {
+            pr_err("se_qi: handle_sepolicy_begin err: %d\n", ret);
+            goto out_free;
+        }
+    } else {
+        mutex_lock(&selinux_state.policy_mutex);
 
-    old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
-    pol = ksu_dup_sepolicy(old_pol);
-    if (IS_ERR(pol)) {
-        ret = PTR_ERR(pol);
-        pr_err("ksu_dup_sepolicy err: %d\n", ret);
-        goto out_unlock;
+        old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
+        pol = ksu_dup_sepolicy(old_pol);
+        if (IS_ERR(pol)) {
+            ret = PTR_ERR(pol);
+            pr_err("ksu_dup_sepolicy err: %d\n", ret);
+            goto out_unlock;
+        }
     }
     db = &pol->policydb;
 
@@ -518,8 +532,30 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
             pr_err("sepol: cmd #%u failed, cmd=%u subcmd=%u.\n", cmd_index, header.cmd, header.subcmd);
         } else {
             success_cmd_count++;
+            if (qi_mode && header.cmd != KSU_SEPOLICY_CMD_TYPE && header.cmd != KSU_SEPOLICY_CMD_ATTR &&
+                header.cmd != KSU_SEPOLICY_CMD_GENFSCON) {
+                const char *margs[KSU_SEPOLICY_MAX_ARGS] = { 0 };
+                bool mirrored = false;
+
+                for (arg_index = 0; arg_index < (u32)expected_argc; arg_index++) {
+                    if (args[arg_index] && strcmp(args[arg_index], KERNEL_SU_DOMAIN) == 0) {
+                        margs[arg_index] = KSU_QI_SU_DOMAIN;
+                        mirrored = true;
+                    } else {
+                        margs[arg_index] = args[arg_index];
+                    }
+                }
+                if (mirrored)
+                    (void)apply_one_sepolicy_cmd(db, &header, margs);
+            }
         }
         cmd_index++;
+    }
+
+    if (qi_mode) {
+        ksu_qi_handle_sepolicy_commit(pol, old_pol);
+        ret = success_cmd_count;
+        goto out_free;
     }
 
     pol->latest_granting = old_pol->latest_granting + 1;
@@ -535,6 +571,10 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
     goto out_unlock;
 
 out_drop_new_policy:
+    if (qi_mode) {
+        ksu_qi_handle_sepolicy_abort(pol);
+        goto out_free;
+    }
     ksu_destroy_sepolicy(pol);
 out_unlock:
     mutex_unlock(&selinux_state.policy_mutex);

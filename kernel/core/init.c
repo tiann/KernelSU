@@ -25,6 +25,7 @@
 #include "selinux/selinux.h"
 #include "hook/syscall_hook.h"
 #include "feature/adb_root.h"
+#include "feature/se_qi.h"
 #include "feature/selinux_hide.h"
 #include "feature/module_blacklist.h"
 #include "feature/shell_su_adb_only.h"
@@ -194,6 +195,8 @@ int __init kernelsu_init(void)
             pr_info("Permissive SELinux, enforcing\n");
             setenforce(true);
         }
+
+        ksu_qi_late_load_sanitize();
 
     } else {
         ksu_syscall_hook_manager_init();
