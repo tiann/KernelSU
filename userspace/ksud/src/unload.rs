@@ -27,7 +27,7 @@ fn find_su_domain_pids() -> Vec<i32> {
         let attr_path = format!("/proc/{pid}/attr/current");
         if let Ok(context) = fs::read_to_string(&attr_path) {
             let context = context.trim().trim_end_matches('\0');
-            if context == "u:r:ksu:s0" {
+            if context == "u:r:ksu:s0" || context == "u:r:su:s0" {
                 pids.push(pid);
             }
         }
