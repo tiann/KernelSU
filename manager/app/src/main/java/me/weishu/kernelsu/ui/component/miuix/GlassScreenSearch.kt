@@ -87,7 +87,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.material.GlassCapsule
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -270,7 +270,7 @@ internal fun GlassScreenSearch(
                         minWidth = barHeight,
                         minHeight = barHeight,
                     ) {
-                        Icon(MiuixIcons.Symbol.Close1.toImageVector(), stringResource(android.R.string.cancel), Modifier.size(28.dp), tint = colors.onSurface)
+                        Icon(MiuixIcons.Symbol.Close.toImageVector(), stringResource(android.R.string.cancel), Modifier.size(28.dp), tint = colors.onSurface)
                     }
                 }
             }

@@ -140,7 +140,7 @@ import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppUninstall
 import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -268,7 +268,7 @@ fun ModulePagerMiuix(
                                 }
                             }
                             GlassMenuButton(
-                                icon = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                icon = MiuixIcons.Symbol.Sort.toImageVector(),
                                 contentDescription = stringResource(R.string.menu_sort),
                             ) { dismiss ->
                                 GlassPopupItem(

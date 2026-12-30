@@ -35,10 +35,10 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.OuterScreenApps
 import top.yukonga.miuix.kmp.icon.symbol.PrivacySecurity
+import top.yukonga.miuix.kmp.icon.symbol.SettingsFill
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -132,10 +132,10 @@ enum class BottomBarDestination(
     @get:StringRes val label: Int,
     val icon: ImageVector,
 ) {
-    Home(R.string.home, MiuixIcons.Symbol.HomeScreen.toImageVector()),
+    Home(R.string.home, MiuixIcons.Symbol.HomeFill.toImageVector()),
     SuperUser(R.string.superuser, MiuixIcons.Symbol.PrivacySecurity.toImageVector()),
     Module(R.string.module, MiuixIcons.Symbol.OuterScreenApps.toImageVector(weight = SymbolWeights.Max)),
-    Setting(R.string.settings, MiuixIcons.Symbol.AppSettings.toImageVector())
+    Setting(R.string.settings, MiuixIcons.Symbol.SettingsFill.toImageVector())
 }
 
 @Composable

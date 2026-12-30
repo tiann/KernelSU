@@ -88,7 +88,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
 import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -141,7 +141,7 @@ fun SuperUserPagerMiuix(
                                 actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDED))
                             }
                             GlassMenuButton(
-                                icon = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                icon = MiuixIcons.Symbol.Sort.toImageVector(),
                                 contentDescription = stringResource(R.string.menu_sort),
                             ) { dismiss ->
                                 val sortEntries = listOf(

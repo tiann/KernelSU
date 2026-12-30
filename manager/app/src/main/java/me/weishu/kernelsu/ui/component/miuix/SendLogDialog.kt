@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
-import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
+import top.yukonga.miuix.kmp.icon.symbol.ArrowUp
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -110,7 +110,7 @@ fun SendLogDialog(
                     title = stringResource(id = R.string.send_log),
                     startAction = {
                         Icon(
-                            MiuixIcons.Symbol.SystemUpdate.toImageVector(),
+                            MiuixIcons.Symbol.ArrowUp.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.padding(end = 4.dp),
                             tint = colorScheme.onSurface
