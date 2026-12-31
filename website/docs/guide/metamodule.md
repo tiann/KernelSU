@@ -265,7 +265,7 @@ This script inherits all variables and functions from the built-in `install.sh`:
 ```sh
 #!/system/bin/sh
 # Called when uninstalling regular modules
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # Remove module files from image
