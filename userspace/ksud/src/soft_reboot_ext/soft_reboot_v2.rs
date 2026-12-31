@@ -32,6 +32,7 @@ use crate::{
 };
 
 const WAITSYS_FD_ENV: &str = "KSU_WAITSYS_FD";
+const UNPRIV_BPF_SYSCTL_PATH: &str = "/proc/sys/kernel/unprivileged_bpf_disabled";
 
 struct StageLog {
     file: File,
@@ -339,10 +340,51 @@ fn start_service(trace: &mut StageLog, name: &str, deadline: Instant) {
     }
 }
 
+/// Ensure `kernel.unprivileged_bpf_disabled` does not block `netd` on restart.
+///
+/// Android's `netd` intentionally drops `CAP_BPF` and `CAP_SYS_ADMIN` (relying on
+/// SELinux + app seccomp to isolate untrusted apps), yet calls `bpf(BPF_MAP_CREATE)`
+/// inside `libnetd_updatable_init()`.  On cold boot `netd` starts while stock GKI
+/// still has `unprivileged_bpf_disabled=0`; if any hardening module or script later
+/// flips it to `2` (reversible disable), restarting `netd` during soft reboot fails
+/// with `-EPERM` (`SIGABRT`), triggering `onrestart restart zygote` in a crash loop
+/// until `init` forces a full reboot.
+fn ensure_netd_bpf_compat(trace: &mut StageLog) {
+    let Ok(raw) = std::fs::read_to_string(UNPRIV_BPF_SYSCTL_PATH) else {
+        return;
+    };
+    match raw.trim() {
+        "0" => {}
+        "2" => match std::fs::write(UNPRIV_BPF_SYSCTL_PATH, "0\n") {
+            Ok(()) => {
+                info!("soft_reboot: reset unprivileged_bpf_disabled 2 -> 0 for netd compat");
+                trace.mark("bpf_sysctl_guard", "unprivileged_bpf_disabled: 2 -> 0");
+            }
+            Err(error) => {
+                warn!("soft_reboot: failed to reset unprivileged_bpf_disabled=2: {error}");
+                trace.mark(
+                    "bpf_sysctl_guard",
+                    &format!("unprivileged_bpf_disabled=2 reset failed: {error}"),
+                );
+            }
+        },
+        other => {
+            warn!(
+                "soft_reboot: unprivileged_bpf_disabled={other} (non-zero; netd may fail on restart)"
+            );
+            trace.mark(
+                "bpf_sysctl_guard",
+                &format!("unprivileged_bpf_disabled={other} (cannot auto-reset)"),
+            );
+        }
+    }
+}
+
 /// Bring the services back, cheapest pass first: one batch `start`, a settle,
 /// then a per-service `start` for whatever the batch aborted on, then a bounded
 /// wait.  Never reports success while a single baseline service is still down.
 fn restore_services(trace: &mut StageLog, baseline: &[String]) -> Result<()> {
+    ensure_netd_bpf_compat(trace);
     let deadline = Instant::now() + defs::SOFT_REBOOT_RECOVERY_TIMEOUT;
     if let Err(error) = trace.command(
         "start:batch",
@@ -581,9 +623,7 @@ fn perform_soft_reboot(trace: &mut StageLog) -> Result<()> {
                 Instant::now() + defs::SOFT_REBOOT_POST_FS_TIMEOUT,
             )
         },
-        |trace| {
-            restore_services(trace, &baseline)
-        },
+        |trace| restore_services(trace, &baseline),
     );
     trace.mark("stopped_phase_result", &format!("{phase:?}"));
     trace.mark("service_recovery_result", &format!("{recovery:?}"));
