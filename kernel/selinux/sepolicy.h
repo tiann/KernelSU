@@ -7,6 +7,8 @@
 
 struct selinux_policy *ksu_dup_sepolicy(struct selinux_policy *old_pol);
 
+int ksu_update_sepolicy_len(struct policydb *db, const struct policydb *old_db);
+
 void ksu_destroy_sepolicy(struct selinux_policy *orig);
 
 // Operation on types

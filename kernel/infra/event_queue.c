@@ -140,7 +140,7 @@ int ksu_event_queue_push(struct ksu_event_queue *queue, __u16 type, __u16 flags,
     }
 
     node->hdr.seq = seq;
-    node->hdr.ts_ns = ktime_get_ns();
+    node->hdr.ts_ns = ktime_get_real_ns();
     list_add_tail(&node->list, &queue->pending);
     queue->queued++;
     wake = true;
@@ -222,7 +222,7 @@ static ssize_t ksu_event_queue_read_drop(struct ksu_event_queue *queue, char __u
     hdr.flags = KSU_EVENT_RECORD_FLAG_INTERNAL;
     hdr.len = sizeof(info);
     hdr.seq = queue->dropped_first_seq;
-    hdr.ts_ns = ktime_get_ns();
+    hdr.ts_ns = ktime_get_real_ns();
 
     info.dropped = queue->dropped_pending;
     info.first_seq = queue->dropped_first_seq;

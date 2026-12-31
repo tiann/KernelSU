@@ -34,14 +34,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.DeletedApps
+import top.yukonga.miuix.kmp.icon.symbol.DeleteFill
 import top.yukonga.miuix.kmp.icon.symbol.RepairMode
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val uninstallActions = mapOf(
-    PERMANENT to (FlashIt.FlashUninstall to MiuixIcons.Symbol.DeletedApps),
+    PERMANENT to (FlashIt.FlashUninstall to MiuixIcons.Symbol.DeleteFill),
     RESTORE_STOCK_IMAGE to (FlashIt.FlashRestore to MiuixIcons.Symbol.RepairMode),
 )
 

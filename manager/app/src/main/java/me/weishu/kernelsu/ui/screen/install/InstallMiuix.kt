@@ -66,10 +66,10 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.icon.symbol.MoveFile
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -214,7 +214,7 @@ internal fun InstallScreenMiuix(
                                 if (uiState.lkmSelection is LkmSelection.LkmUri) {
                                     IconButton(onClick = actions.onClearLkm) {
                                         Icon(
-                                            MiuixIcons.Symbol.Close1.toImageVector(),
+                                            MiuixIcons.Symbol.Close.toImageVector(),
                                             modifier = Modifier.size(16.dp),
                                             contentDescription = stringResource(android.R.string.cancel),
                                             tint = colorScheme.onSurfaceVariantActions
@@ -247,7 +247,7 @@ internal fun InstallScreenMiuix(
                             onClick = actions.onAdvancedOptionsClicked,
                             endActions = {
                                 Icon(
-                                    if (uiState.advancedOptionsShown) MiuixIcons.Symbol.ExpandLess.toImageVector() else MiuixIcons.Symbol.ExpandMore1.toImageVector(),
+                                    if (uiState.advancedOptionsShown) MiuixIcons.Symbol.ExpandLess.toImageVector() else MiuixIcons.Symbol.ExpandMore.toImageVector(),
                                     modifier = Modifier.size(16.dp),
                                     tint = colorScheme.onSurfaceVariantActions,
                                     contentDescription = stringResource(R.string.expand),

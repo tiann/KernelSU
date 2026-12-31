@@ -1,6 +1,5 @@
 package me.weishu.kernelsu.ui.util
 
-import android.os.SystemClock
 import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
 import java.io.InputStreamReader
@@ -123,18 +122,9 @@ fun readSulogFile(path: String): List<String> {
 }
 
 fun parseSulogLines(lines: List<String>): List<SulogEntry> {
-    val currentTimeMillis = System.currentTimeMillis()
-    val uptimeMillis = SystemClock.uptimeMillis()
     val zoneId = ZoneId.systemDefault()
     return lines.mapNotNull { line ->
-        line.takeIf { it.isNotBlank() }?.let {
-            parseSulogLine(
-                line = it,
-                currentTimeMillis = currentTimeMillis,
-                uptimeMillis = uptimeMillis,
-                zoneId = zoneId,
-            )
-        }
+        line.takeIf { it.isNotBlank() }?.let { parseSulogLine(it, zoneId) }
     }
 }
 
@@ -155,8 +145,6 @@ fun buildVisibleSulogEntries(
 
 fun parseSulogLine(
     line: String,
-    currentTimeMillis: Long = System.currentTimeMillis(),
-    uptimeMillis: Long = -1L,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): SulogEntry {
     val fields = parseKeyValueLine(line)
@@ -172,17 +160,11 @@ fun parseSulogLine(
         SulogEventType.DaemonEvent -> "daemon_restart_${fields["restart"]}_${fields["boot_id"]}"
         else -> fields["seq"] ?: line
     }
-    val timestampText = parseSulogTimestampText(
-        timestampNs = fields["ts_ns"],
-        currentTimeMillis = currentTimeMillis,
-        uptimeMillis = uptimeMillis,
-        zoneId = zoneId,
-    )
     return SulogEntry(
         key = key,
         eventType = eventType,
         rawLine = line,
-        timestampText = timestampText,
+        timestampText = parseSulogTimestampText(fields["ts_ns"], zoneId),
         fields = fields,
     )
 }
@@ -299,20 +281,12 @@ private fun appendHexEscapedSulogChar(line: String, xIndex: Int, value: StringBu
 
 internal fun parseSulogTimestampText(
     timestampNs: String?,
-    currentTimeMillis: Long = System.currentTimeMillis(),
-    uptimeMillis: Long = -1L,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): String? {
     val timestampNanos = timestampNs?.toLongOrNull() ?: return null
-    if (timestampNanos < 0 || uptimeMillis < 0) return null
+    if (timestampNanos < 0) return null
 
-    val bootTimeMillis = currentTimeMillis - uptimeMillis
-    if (bootTimeMillis < 0) return null
-
-    val eventTimeMillis = bootTimeMillis + (timestampNanos / NS_PER_MILLISECOND)
-    if (eventTimeMillis < 0) return null
-
-    return Instant.ofEpochMilli(eventTimeMillis)
+    return Instant.ofEpochMilli(timestampNanos / NS_PER_MILLISECOND)
         .atZone(zoneId)
         .format(SULOG_TIMESTAMP_FORMATTER)
 }

@@ -137,8 +137,8 @@ import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
 import top.yukonga.miuix.kmp.icon.symbol.HorizontalSplit
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Play
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
-import top.yukonga.miuix.kmp.icon.symbol.Unstar
+import top.yukonga.miuix.kmp.icon.symbol.Sort
+import top.yukonga.miuix.kmp.icon.symbol.StarFill
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -186,7 +186,7 @@ fun ModuleRepoScreenMiuix(
                                 actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDED))
                             }
                             GlassMenuButton(
-                                icon = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                icon = MiuixIcons.Symbol.Sort.toImageVector(),
                                 contentDescription = stringResource(R.string.menu_sort),
                             ) { dismiss ->
                                 val sortOptions = listOf(
@@ -512,7 +512,7 @@ private fun RepoStarsMiuix(stars: Int?, modifier: Modifier = Modifier) {
     if (stars == null || stars <= 0) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Icon(
-            imageVector = MiuixIcons.Symbol.Unstar.toImageVector(),
+            imageVector = MiuixIcons.Symbol.StarFill.toImageVector(),
             contentDescription = stringResource(R.string.module_repos_sort_stars),
             tint = colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(14.dp).offset(y = (-0.5).dp)
