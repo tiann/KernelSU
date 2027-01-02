@@ -264,7 +264,7 @@ Este script hereda todas las variables y funciones del `install.sh` integrado:
 ```sh
 #!/system/bin/sh
 # Se invoca al desinstalar módulos normales
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # Eliminar los archivos del módulo de la imagen

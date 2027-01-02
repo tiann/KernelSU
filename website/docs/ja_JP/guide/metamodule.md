@@ -256,7 +256,7 @@ done
 ```sh
 #!/system/bin/sh
 # 通常のモジュールをアンインストールするときに呼び出される
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # イメージからモジュールファイルを削除

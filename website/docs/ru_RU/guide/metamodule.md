@@ -256,7 +256,7 @@ done
 ```sh
 #!/system/bin/sh
 # Вызывается при удалении обычных модулей
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # Удалить файлы модуля из образа
