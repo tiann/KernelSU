@@ -53,6 +53,8 @@ const ELF64_SECTION_SIZE: usize = 64;
 const ELF64_SYMBOL_SIZE: usize = 24;
 const ELF64_RELA_SIZE: usize = 24;
 const KALLSYMS_ALIGNMENT: usize = 8;
+const KALLSYMS_FALLBACK_ALIGNMENT: usize = 4;
+const ARM64_PC_REL_IMAGE_BASE: u64 = 0xffff_ffc0_8000_0000;
 const KALLSYMS_TOKEN_COUNT: usize = 256;
 const KALLSYMS_TOKEN_INDEX_SIZE: usize = KALLSYMS_TOKEN_COUNT * 2;
 const KALLSYMS_MAX_TOKEN_LENGTH: usize = 512;
@@ -207,26 +209,36 @@ struct RequiredSymbols {
 }
 
 impl RequiredSymbols {
-    fn resolve(symbols: &SymbolMap) -> Result<Self> {
+    fn resolve(symbols: &SymbolMap, image: &[u8]) -> Result<Self> {
+        let image_base = symbols.resolve("_text")?;
+        let memblock_reserve = symbols
+            .resolve("memblock_reserve")
+            .or_else(|primary_error| {
+                symbols
+                    .resolve("__memblock_reserve")
+                    .with_context(|| primary_error.to_string())
+            })?;
+        let strndup_user = symbols.resolve("strndup_user")?;
+        let load_module = resolve_load_module(symbols, image, image_base.address, &strndup_user)?;
         let vmalloc = symbols.resolve("vmalloc").or_else(|primary_error| {
             symbols
                 .resolve("vmalloc_noprof")
                 .with_context(|| primary_error.to_string())
         })?;
         Ok(Self {
-            image_base: symbols.resolve("_text")?,
+            image_base,
             image_end: symbols.resolve("_end")?,
             text_start: symbols.resolve("_stext")?,
             text_end: symbols.resolve("_etext")?,
             linux_banner: symbols.resolve("linux_banner")?,
             arm64_memblock_init: symbols.resolve("arm64_memblock_init")?,
-            memblock_reserve: symbols.resolve("memblock_reserve")?,
+            memblock_reserve,
             memstart_addr: symbols.resolve("memstart_addr")?,
             kimage_voffset: symbols.resolve("kimage_voffset")?,
             kernel_init: symbols.resolve("kernel_init")?,
             async_synchronize_full: symbols.resolve("async_synchronize_full")?,
-            load_module: symbols.resolve("load_module")?,
-            strndup_user: symbols.resolve("strndup_user")?,
+            load_module,
+            strndup_user,
             vmalloc,
             memcpy: symbols.resolve("memcpy")?,
             kstrdup: symbols.resolve("kstrdup")?,
@@ -514,8 +526,9 @@ fn parse_kallsyms_token_table_at(
     image: &[u8],
     start: usize,
     digit_offset: usize,
+    alignment: usize,
 ) -> Option<(Vec<Vec<u8>>, usize)> {
-    if !start.is_multiple_of(KALLSYMS_ALIGNMENT) {
+    if !start.is_multiple_of(alignment) {
         return None;
     }
 
@@ -551,7 +564,7 @@ fn parse_kallsyms_token_table_at(
         }
     }
 
-    let token_index_offset = align_up(position, KALLSYMS_ALIGNMENT);
+    let token_index_offset = align_up(position, alignment);
     if image
         .get(position..token_index_offset)?
         .iter()
@@ -572,7 +585,10 @@ fn parse_kallsyms_token_table_at(
     Some((tokens, token_index_offset))
 }
 
-fn find_kallsyms_token_tables(image: &[u8]) -> Vec<(Vec<Vec<u8>>, usize, usize)> {
+fn find_kallsyms_token_tables_aligned(
+    image: &[u8],
+    alignment: usize,
+) -> Vec<(Vec<Vec<u8>>, usize, usize)> {
     let mut digit_tokens = Vec::with_capacity(20);
     for value in b'0'..=b'9' {
         digit_tokens.extend_from_slice(&[value, 0]);
@@ -582,14 +598,14 @@ fn find_kallsyms_token_tables(image: &[u8]) -> Vec<(Vec<Vec<u8>>, usize, usize)>
     let mut search_from = 0;
     while let Some(digit_offset) = find_subslice(image, &digit_tokens, search_from) {
         let earliest = digit_offset.saturating_sub(b'0' as usize * (KALLSYMS_MAX_TOKEN_LENGTH + 1));
-        let mut start = align_up(earliest, KALLSYMS_ALIGNMENT);
+        let mut start = align_up(earliest, alignment);
         while start <= digit_offset {
             if let Some((tokens, token_index_offset)) =
-                parse_kallsyms_token_table_at(image, start, digit_offset)
+                parse_kallsyms_token_table_at(image, start, digit_offset, alignment)
             {
                 candidates.insert(start, (tokens, start, token_index_offset));
             }
-            start += KALLSYMS_ALIGNMENT;
+            start += alignment;
         }
         search_from = digit_offset.saturating_add(1);
         if search_from >= image.len() {
@@ -600,8 +616,13 @@ fn find_kallsyms_token_tables(image: &[u8]) -> Vec<(Vec<Vec<u8>>, usize, usize)>
     candidates.into_values().collect()
 }
 
-fn read_kallsyms_markers(image: &[u8], start: usize, limit: usize) -> Vec<u32> {
-    if !start.is_multiple_of(KALLSYMS_ALIGNMENT) || start.saturating_add(8) > limit {
+#[cfg(test)]
+fn find_kallsyms_token_tables(image: &[u8]) -> Vec<(Vec<Vec<u8>>, usize, usize)> {
+    find_kallsyms_token_tables_aligned(image, KALLSYMS_ALIGNMENT)
+}
+
+fn read_kallsyms_markers(image: &[u8], start: usize, limit: usize, alignment: usize) -> Vec<u32> {
+    if !start.is_multiple_of(alignment) || start.saturating_add(8) > limit {
         return Vec::new();
     }
     let Ok(first) = read_u32(image, start) else {
@@ -643,6 +664,7 @@ fn parse_kallsyms_name_spans(
     markers_offset: usize,
     markers: &[u32],
     uleb128_lengths: bool,
+    alignment: usize,
 ) -> Option<Vec<(usize, usize)>> {
     if count == 0 || markers.len() != count.div_ceil(256) {
         return None;
@@ -679,7 +701,7 @@ fn parse_kallsyms_name_spans(
         position += length;
     }
 
-    if align_up(position, KALLSYMS_ALIGNMENT) != markers_offset
+    if align_up(position, alignment) != markers_offset
         || image
             .get(position..markers_offset)?
             .iter()
@@ -735,20 +757,21 @@ fn decode_kallsyms_names(
 
 type KallsymsNameTable = (usize, usize, usize, Vec<(u8, String)>);
 
-fn find_kallsyms_names(
+fn find_kallsyms_names_aligned(
     image: &[u8],
     tokens: &[Vec<u8>],
     token_table_offset: usize,
+    alignment: usize,
 ) -> Vec<KallsymsNameTable> {
     let lower = token_table_offset.saturating_sub(KALLSYMS_MARKER_SEARCH_WINDOW);
     let mut marker_candidates = Vec::new();
-    let mut position = align_up(lower, KALLSYMS_ALIGNMENT);
+    let mut position = align_up(lower, alignment);
     while position.saturating_add(8) <= token_table_offset {
-        let markers = read_kallsyms_markers(image, position, token_table_offset);
+        let markers = read_kallsyms_markers(image, position, token_table_offset, alignment);
         if !markers.is_empty() {
             marker_candidates.push((position, markers));
         }
-        position += KALLSYMS_ALIGNMENT;
+        position += alignment;
     }
 
     let mut recovered = Vec::new();
@@ -761,15 +784,15 @@ fn find_kallsyms_names(
             continue;
         };
         let search_start = approximate_names.saturating_sub(KALLSYMS_NAME_TAIL_SEARCH);
-        let mut num_syms_offset = approximate_names - approximate_names % KALLSYMS_ALIGNMENT;
+        let mut num_syms_offset = approximate_names - approximate_names % alignment;
         loop {
-            if num_syms_offset.saturating_add(8) <= image.len() {
+            if num_syms_offset.saturating_add(alignment) <= image.len() {
                 let count = read_u32(image, num_syms_offset).unwrap_or(0) as usize;
                 let padding_is_zero = image
-                    .get(num_syms_offset + 4..num_syms_offset + 8)
-                    .is_some_and(|padding| padding == [0; 4]);
+                    .get(num_syms_offset + 4..num_syms_offset + alignment)
+                    .is_some_and(|padding| padding.iter().all(|byte| *byte == 0));
                 if (minimum_count..=maximum_count).contains(&count) && padding_is_zero {
-                    let names_offset = num_syms_offset + KALLSYMS_ALIGNMENT;
+                    let names_offset = num_syms_offset + alignment;
                     let mut seen_spans: Vec<Vec<(usize, usize)>> = Vec::new();
                     for uleb128_lengths in [true, false] {
                         let Some(spans) = parse_kallsyms_name_spans(
@@ -779,6 +802,7 @@ fn find_kallsyms_names(
                             markers_offset,
                             &markers,
                             uleb128_lengths,
+                            alignment,
                         ) else {
                             continue;
                         };
@@ -797,10 +821,10 @@ fn find_kallsyms_names(
                     }
                 }
             }
-            if num_syms_offset < search_start.saturating_add(KALLSYMS_ALIGNMENT) {
+            if num_syms_offset < search_start.saturating_add(alignment) {
                 break;
             }
-            num_syms_offset -= KALLSYMS_ALIGNMENT;
+            num_syms_offset -= alignment;
         }
     }
     recovered
@@ -859,6 +883,41 @@ fn decode_kallsyms_addresses(
             .collect::<Option<Vec<_>>>()?
     };
 
+    validate_and_build_kallsyms_symbols(addresses, names, relative_base, image_size)
+}
+
+// Linux 7.3 stores PC-relative signed offsets in kallsyms_offsets without kallsyms_relative_base:
+// each entry encodes `sym - .`, so the symbol address is `entry_address + rel`.
+fn decode_kallsyms_pc_rel_addresses(
+    image: &[u8],
+    image_size: usize,
+    names: &[(u8, String)],
+    offsets_offset: usize,
+) -> Option<Vec<MapSymbol>> {
+    let count = names.len();
+    let offsets_end = offsets_offset.checked_add(count.checked_mul(4)?)?;
+    if offsets_end > image.len() {
+        return None;
+    }
+
+    let mut addresses = Vec::with_capacity(count);
+    for index in 0..count {
+        let entry_offset = offsets_offset + index * 4;
+        let relative = read_i32(image, entry_offset).ok()?;
+        let symbol_offset =
+            u64::try_from(i128::from(entry_offset as u64) + i128::from(relative)).ok()?;
+        addresses.push(ARM64_PC_REL_IMAGE_BASE.checked_add(symbol_offset)?);
+    }
+
+    validate_and_build_kallsyms_symbols(addresses, names, ARM64_PC_REL_IMAGE_BASE, image_size)
+}
+
+fn validate_and_build_kallsyms_symbols(
+    addresses: Vec<u64>,
+    names: &[(u8, String)],
+    image_base: u64,
+    image_size: usize,
+) -> Option<Vec<MapSymbol>> {
     if addresses.windows(2).any(|pair| pair[0] > pair[1]) {
         return None;
     }
@@ -874,7 +933,7 @@ fn decode_kallsyms_addresses(
         .collect::<Vec<_>>();
     if text_addresses.len() != 1
         || end_addresses.len() != 1
-        || text_addresses[0] != relative_base
+        || text_addresses[0] != image_base
         || end_addresses[0].checked_sub(text_addresses[0])? != image_size as u64
     {
         return None;
@@ -934,27 +993,43 @@ fn validate_kallsyms_btf_boundaries(
     Ok(())
 }
 
-fn recover_arm64_kernel_metadata(image: &[u8]) -> Result<RecoveredKernelMetadata> {
-    let image_size = parse_arm64_image_size(image)?;
-    let btf_candidates = find_btf_candidates(image);
-    let token_tables = find_kallsyms_token_tables(image);
+fn recover_kallsyms_candidates(
+    image: &[u8],
+    image_size: usize,
+    alignment: usize,
+    pc_rel: bool,
+) -> Result<(usize, usize, Vec<RecoveredKallsyms>)> {
+    let token_tables = find_kallsyms_token_tables_aligned(image, alignment);
     let token_table_count = token_tables.len();
     let mut candidates = Vec::new();
     let mut complete_candidates = 0usize;
 
     for (tokens, token_table_offset, token_index_offset) in token_tables {
-        let name_tables = find_kallsyms_names(image, &tokens, token_table_offset);
+        let name_tables =
+            find_kallsyms_names_aligned(image, &tokens, token_table_offset, alignment);
         for (num_syms_offset, _, _, names) in name_tables {
             let count = names.len();
+            if pc_rel {
+                let offsets_offset =
+                    align_up(token_index_offset + KALLSYMS_TOKEN_INDEX_SIZE, alignment);
+                if let Some(entries) =
+                    decode_kallsyms_pc_rel_addresses(image, image_size, &names, offsets_offset)
+                {
+                    complete_candidates += 1;
+                    candidates.push(RecoveredKallsyms {
+                        symbols: SymbolMap::new(entries)?,
+                        layout: "7.3+",
+                        count,
+                    });
+                }
+                continue;
+            }
             let old_relative_base_offset = num_syms_offset.saturating_sub(8);
             let old_offsets_offset =
                 old_relative_base_offset.saturating_sub(align_up(count * 4, 8));
-            let new_offsets_offset = align_up(
-                token_index_offset + KALLSYMS_TOKEN_INDEX_SIZE,
-                KALLSYMS_ALIGNMENT,
-            );
-            let new_relative_base_offset =
-                align_up(new_offsets_offset + count * 4, KALLSYMS_ALIGNMENT);
+            let new_offsets_offset =
+                align_up(token_index_offset + KALLSYMS_TOKEN_INDEX_SIZE, alignment);
+            let new_relative_base_offset = align_up(new_offsets_offset + count * 4, alignment);
             for (layout, offsets_offset, relative_base_offset) in [
                 ("pre-6.4", old_offsets_offset, old_relative_base_offset),
                 ("6.4+", new_offsets_offset, new_relative_base_offset),
@@ -977,6 +1052,22 @@ fn recover_arm64_kernel_metadata(image: &[u8]) -> Result<RecoveredKernelMetadata
                 candidates.push(recovered);
             }
         }
+    }
+
+    Ok((token_table_count, complete_candidates, candidates))
+}
+
+fn recover_arm64_kernel_metadata(image: &[u8]) -> Result<RecoveredKernelMetadata> {
+    let image_size = parse_arm64_image_size(image)?;
+    let btf_candidates = find_btf_candidates(image);
+    let (mut token_table_count, mut complete_candidates, mut candidates) =
+        recover_kallsyms_candidates(image, image_size, KALLSYMS_ALIGNMENT, false)?;
+    if candidates.is_empty() {
+        let (fallback_tokens, fallback_complete, fallback_candidates) =
+            recover_kallsyms_candidates(image, image_size, KALLSYMS_FALLBACK_ALIGNMENT, true)?;
+        token_table_count = token_table_count.max(fallback_tokens);
+        complete_candidates += fallback_complete;
+        candidates = fallback_candidates;
     }
 
     // Built-in BPF skeletons can embed independent raw BTF blobs. Only the
@@ -1084,8 +1175,8 @@ fn recover_gki_abi(
         "kernel release has no patch version"
     );
     ensure!(
-        matches!((major, minor), (5, 10 | 15) | (6, 1 | 6 | 12)),
-        "unsupported GKI kernel series {major}.{minor}; validated series: 5.10, 5.15, 6.1, 6.6, 6.12"
+        matches!((major, minor), (5, 10 | 15) | (6, 1 | 6 | 12) | (7, 3)),
+        "unsupported GKI kernel series {major}.{minor}; validated series: 5.10, 5.15, 6.1, 6.6, 6.12, 7.3"
     );
     let abi = match btf {
         Some(btf) => GKI_ABI.apply_btf(btf)?,
@@ -1206,6 +1297,60 @@ fn find_unique_direct_call(
     Ok(matches[0])
 }
 
+fn resolve_load_module(
+    symbols: &SymbolMap,
+    image: &[u8],
+    image_base: u64,
+    strndup_user: &MapSymbol,
+) -> Result<MapSymbol> {
+    if let Ok(symbol) = symbols.resolve("load_module") {
+        return Ok(symbol);
+    }
+    let candidates = symbols.variants("load_module");
+    ensure!(
+        !candidates.is_empty(),
+        "symbol \"load_module\" was not found"
+    );
+    let mut strndup_targets = symbol_addresses(symbols, &["strndup_user"]);
+    strndup_targets.insert(strndup_user.address);
+    let mut matches = Vec::new();
+    for candidate in &candidates {
+        if find_unique_direct_call(
+            image,
+            symbols,
+            image_base,
+            candidate,
+            &strndup_targets,
+            "load_module strndup_user call",
+            0x10000,
+        )
+        .is_ok()
+        {
+            matches.push(candidate.clone());
+        }
+    }
+    if matches.len() == 1 {
+        return Ok(matches.pop().expect("one load_module match"));
+    }
+    let rendered = candidates
+        .iter()
+        .take(8)
+        .map(|candidate| format!("{}@0x{:x}", candidate.name, candidate.address))
+        .collect::<Vec<_>>()
+        .join(", ");
+    bail!("symbol \"load_module\" is not unique: {rendered}")
+}
+
+fn is_memblock_reserve_default_args(first: u32, second: u32) -> bool {
+    const MOV_W2_NEG_ONE: u32 = 0x1280_0002;
+    const MOV_X2_NEG_ONE: u32 = 0x9280_0002;
+    const MOV_W3_ZERO: u32 = 0x2a1f_03e3;
+    const MOV_X3_ZERO: u32 = 0xaa1f_03e3;
+    let is_nid = |instruction: u32| instruction == MOV_W2_NEG_ONE || instruction == MOV_X2_NEG_ONE;
+    let is_flags = |instruction: u32| instruction == MOV_W3_ZERO || instruction == MOV_X3_ZERO;
+    (is_nid(first) && is_flags(second)) || (is_flags(first) && is_nid(second))
+}
+
 fn decode_sub_shifted_register(instruction: u32) -> Option<(u32, u32, u32)> {
     (instruction & 0xffe0_fc00 == 0xcb00_0000).then_some((
         instruction & 31,
@@ -1243,21 +1388,32 @@ fn find_kernel_image_memblock_reserve_call(
         if offset < start + 8 {
             continue;
         }
-        let Some((size_destination, _, kernel_start)) =
-            decode_sub_shifted_register(read_u32(image, offset - 8)?)
-        else {
-            continue;
-        };
         let Some((start_destination, start_left, _)) =
             decode_sub_shifted_register(read_u32(image, offset - 4)?)
         else {
             continue;
         };
-        if size_destination == 1
-            && start_destination == 0
-            && kernel_start == start_left
-            && kernel_start != 31
-        {
+        if start_destination != 0 || start_left == 31 {
+            continue;
+        }
+        let size_matches_at = |size_offset: usize| -> Result<bool> {
+            Ok(
+                decode_sub_shifted_register(read_u32(image, size_offset)?).is_some_and(
+                    |(size_destination, _, kernel_start)| {
+                        size_destination == 1 && kernel_start == start_left
+                    },
+                ),
+            )
+        };
+        let is_two_arg = size_matches_at(offset - 8)?;
+        let is_four_arg = !is_two_arg
+            && offset >= start + 16
+            && size_matches_at(offset - 16)?
+            && is_memblock_reserve_default_args(
+                read_u32(image, offset - 12)?,
+                read_u32(image, offset - 8)?,
+            );
+        if is_two_arg || is_four_arg {
             semantic_matches.push(call);
         }
     }
@@ -1401,7 +1557,8 @@ fn analyze_patch_sites(
     async_targets.insert(required.async_synchronize_full.address);
     let mut strndup_targets = symbol_addresses(symbols, &["strndup_user"]);
     strndup_targets.insert(required.strndup_user.address);
-    let mut memblock_targets = symbol_addresses(symbols, &["memblock_reserve"]);
+    let mut memblock_targets =
+        symbol_addresses(symbols, &["memblock_reserve", "__memblock_reserve"]);
     memblock_targets.insert(required.memblock_reserve.address);
 
     let async_call = find_unique_direct_call(
@@ -2405,7 +2562,7 @@ fn inject_image(
             },
         btf: kernel_btf,
     } = recover_arm64_kernel_metadata(&image)?;
-    let required = RequiredSymbols::resolve(&symbols)?;
+    let required = RequiredSymbols::resolve(&symbols, &image)?;
     required.validate_image_bounds(image_size)?;
     let image_base = required.image_base();
     let (kernel_release, gki_abi) = recover_gki_abi(
@@ -2777,12 +2934,21 @@ mod tests {
         definitions
     }
 
-    fn append_aligned(image: &mut [u8], position: &mut usize, data: &[u8]) -> usize {
-        *position = align_up(*position, KALLSYMS_ALIGNMENT);
+    fn append_aligned_to(
+        image: &mut [u8],
+        position: &mut usize,
+        data: &[u8],
+        alignment: usize,
+    ) -> usize {
+        *position = align_up(*position, alignment);
         let offset = *position;
         image[offset..offset + data.len()].copy_from_slice(data);
         *position += data.len();
         offset
+    }
+
+    fn append_aligned(image: &mut [u8], position: &mut usize, data: &[u8]) -> usize {
+        append_aligned_to(image, position, data, KALLSYMS_ALIGNMENT)
     }
 
     fn build_test_btf(types: &[u8], strings: &[u8]) -> Vec<u8> {
@@ -2828,7 +2994,11 @@ mod tests {
         btf_range: Option<(usize, usize)>,
         first_token: Option<&[u8]>,
     ) -> (Vec<u8>, u64) {
-        let base = 0xffff_ffc0_0800_0000;
+        let base = if layout == "7.3+" {
+            ARM64_PC_REL_IMAGE_BASE
+        } else {
+            0xffff_ffc0_0800_0000
+        };
         let image_size = 0x20_0000usize;
         let count = 2049usize;
         let mut entries = vec![
@@ -2931,6 +3101,60 @@ mod tests {
                 append_aligned(&mut image, &mut position, &offsets);
                 append_aligned(&mut image, &mut position, &base.to_le_bytes());
                 append_aligned(&mut image, &mut position, &sequences);
+            }
+            "7.3+" => {
+                position = 0x10004;
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &u32::try_from(count).unwrap().to_le_bytes(),
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &names,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &marker_bytes,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &token_table,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &token_index,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                let offsets_start = align_up(position, KALLSYMS_FALLBACK_ALIGNMENT);
+                let mut pc_rel_offsets = Vec::with_capacity(entries.len() * 4);
+                for (index, (address, _, _)) in entries.iter().enumerate() {
+                    let entry_offset = offsets_start + index * 4;
+                    let rel =
+                        i32::try_from(i128::from(address - base) - i128::from(entry_offset as u64))
+                            .unwrap();
+                    pc_rel_offsets.extend_from_slice(&rel.to_le_bytes());
+                }
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &pc_rel_offsets,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
+                append_aligned_to(
+                    &mut image,
+                    &mut position,
+                    &sequences,
+                    KALLSYMS_FALLBACK_ALIGNMENT,
+                );
             }
             _ => panic!("unknown fixture layout"),
         }
@@ -3297,5 +3521,159 @@ mod tests {
         assert_eq!(abi.load_info_storage_size, 272);
         assert_eq!(abi.load_info_hdr_offset, 24);
         assert_eq!(abi.load_info_len_offset, 32);
+    }
+
+    #[test]
+    fn recovers_7_3_pc_rel_kallsyms_with_4_byte_alignment() {
+        let kernel_btf = minimal_test_btf();
+        let kernel_offset = 0x18_0000usize;
+        let (mut image, base) =
+            build_kallsyms_fixture_with_btf("7.3+", Some((kernel_offset, kernel_btf.len())));
+        image[kernel_offset..kernel_offset + kernel_btf.len()].copy_from_slice(&kernel_btf);
+
+        let recovered = recover_arm64_kernel_metadata(&image).unwrap();
+        let selected = recovered.btf.unwrap();
+        assert_eq!(selected.file_offset, kernel_offset);
+        assert_eq!(selected.size, kernel_btf.len());
+        assert_eq!(recovered.kallsyms.layout, "7.3+");
+        assert_eq!(recovered.kallsyms.count, 2049);
+        assert_eq!(
+            recovered.kallsyms.symbols.resolve("_text").unwrap().address,
+            base
+        );
+        assert_eq!(
+            recovered
+                .kallsyms
+                .symbols
+                .resolve("fixture_symbol_1024")
+                .unwrap()
+                .address,
+            base + 0x2000 + 1024 * 0x20
+        );
+    }
+
+    #[test]
+    fn memblock_four_arg_kernel_reservation_semantic_match() {
+        let base = 0xffff_ffc0_0800_0000;
+        let caller = MapSymbol {
+            address: base + 0x20,
+            name: "arm64_memblock_init".to_owned(),
+        };
+        let target = MapSymbol {
+            address: base + 0x180,
+            name: "__memblock_reserve".to_owned(),
+        };
+        let symbols = SymbolMap::new(vec![caller.clone(), target.clone()]).unwrap();
+        let mut image = vec![0u8; 0x200];
+        let call_offset = 0x60;
+        write_u32(
+            &mut image,
+            call_offset - 16,
+            0xcb00_0000 | (3 << 16) | (2 << 5) | 1,
+        )
+        .unwrap();
+        write_u32(&mut image, call_offset - 12, 0x1280_0002).unwrap();
+        write_u32(&mut image, call_offset - 8, 0x2a1f_03e3).unwrap();
+        write_u32(
+            &mut image,
+            call_offset - 4,
+            0xcb00_0000 | (4 << 16) | (3 << 5),
+        )
+        .unwrap();
+        write_u32(
+            &mut image,
+            call_offset,
+            encode_bl(base + call_offset as u64, target.address).unwrap(),
+        )
+        .unwrap();
+        let call = find_kernel_image_memblock_reserve_call(
+            &image,
+            &symbols,
+            base,
+            &caller,
+            &HashSet::from([target.address]),
+            0x100,
+        )
+        .unwrap();
+        assert_eq!(call.file_offset, call_offset);
+    }
+
+    #[test]
+    fn resolves_memblock_reserve_fallback_and_load_module_duplicate() {
+        let base = ARM64_PC_REL_IMAGE_BASE;
+        let mut entries = vec![
+            MapSymbol {
+                address: base,
+                name: "_text".to_owned(),
+            },
+            MapSymbol {
+                address: base + 0x100,
+                name: "load_module".to_owned(),
+            },
+            MapSymbol {
+                address: base + 0x140,
+                name: "load_module".to_owned(),
+            },
+            MapSymbol {
+                address: base + 0x180,
+                name: "strndup_user".to_owned(),
+            },
+            MapSymbol {
+                address: base + 0x1c0,
+                name: "__memblock_reserve".to_owned(),
+            },
+            MapSymbol {
+                address: base + 0x200,
+                name: "_end".to_owned(),
+            },
+        ];
+        for name in [
+            "_stext",
+            "_etext",
+            "linux_banner",
+            "arm64_memblock_init",
+            "memstart_addr",
+            "kimage_voffset",
+            "kernel_init",
+            "async_synchronize_full",
+            "vmalloc_noprof",
+            "memcpy",
+            "kstrdup",
+        ] {
+            entries.push(MapSymbol {
+                address: base + 0x1c0,
+                name: name.to_owned(),
+            });
+        }
+        let symbols = SymbolMap::new(entries).unwrap();
+        let mut image = vec![0u8; 0x200];
+        write_u32(
+            &mut image,
+            0x110,
+            encode_bl(base + 0x110, base + 0x180).unwrap(),
+        )
+        .unwrap();
+        let required = RequiredSymbols::resolve(&symbols, &image).unwrap();
+        assert_eq!(required.load_module.address, base + 0x100);
+        assert_eq!(required.memblock_reserve.address, base + 0x1c0);
+    }
+
+    #[test]
+    fn accepts_gki_7_3_kernel_release() {
+        let base = ARM64_PC_REL_IMAGE_BASE;
+        let banner_offset = 0x40;
+        let mut image = vec![0u8; 0x200];
+        let banner = b"Linux version 7.3.6-android18-0-gtest\0";
+        image[banner_offset..banner_offset + banner.len()].copy_from_slice(banner);
+        let linux_banner = MapSymbol {
+            address: base + banner_offset as u64,
+            name: "linux_banner".to_owned(),
+        };
+        let (release, _) = recover_gki_abi(&image, base, &linux_banner, None).unwrap();
+        assert_eq!(release, "7.3.6-android18-0-gtest");
+
+        let unsupported = b"Linux version 7.2.0-gtest\0";
+        image[banner_offset..banner_offset + unsupported.len()].copy_from_slice(unsupported);
+        assert!(recover_gki_abi(&image, base, &linux_banner, None).is_err());
     }
 }
