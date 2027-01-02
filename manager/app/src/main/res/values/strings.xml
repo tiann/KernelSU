@@ -79,6 +79,9 @@
     <string name="reboot">Reboot</string>
     <string name="settings">Settings</string>
     <string name="reboot_soft">Soft restart</string>
+    <string name="reboot_full">Full reboot</string>
+    <string name="reboot_later">Reboot later</string>
+    <string name="reboot_options">Reboot options</string>
     <string name="reboot_userspace">Userspace reboot</string>
     <string name="reboot_recovery">Reboot to Recovery</string>
     <string name="reboot_bootloader">Reboot to Bootloader</string>
@@ -102,6 +105,7 @@
     <string name="home_jailbreak">Jailbreak</string>
     <string name="jailbreak_timeout">Jailbreak may have failed, please check logs</string>
     <string name="jailbreak_reboot_warning">You are in Jailbreak mode. Rebooting will lose root access, and you will have to jailbreak again after the device starts up. Reboot anyway?</string>
+    <string name="jailbreak_module_reboot_warning">A module recommends a full reboot. In Jailbreak mode, a full reboot removes root access until you jailbreak again. A soft restart keeps root access.</string>
     <string name="safe_mode_module_disabled">Module installation is disabled in safe mode</string>
     <string name="reboot_to_apply">Reboot to take effect</string>
     <string name="module_magisk_conflict">Modules are unavailable due to a conflict with Magisk!</string>

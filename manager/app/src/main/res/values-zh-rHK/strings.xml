@@ -51,6 +51,9 @@
     <string name="reboot">重新啟動</string>
     <string name="settings">設定</string>
     <string name="reboot_soft">軟重啟</string>
+    <string name="reboot_full">完整重新啟動</string>
+    <string name="reboot_later">暫不重新啟動</string>
+    <string name="reboot_options">重啟選項</string>
     <string name="reboot_userspace">使用者空間重啟</string>
     <string name="reboot_recovery">重啟至 Recovery</string>
     <string name="reboot_bootloader">重啟至 Bootloader</string>
@@ -70,6 +73,7 @@
     <string name="home_jailbreak">越獄</string>
     <string name="jailbreak_timeout">越獄可能失敗，請檢查日誌</string>
     <string name="jailbreak_reboot_warning">現正處於越獄模式，重新啟動將失去 Root 權限，開機後需重新越獄。確定要重啟嗎？</string>
+    <string name="jailbreak_module_reboot_warning">有模組建議完整重新啟動。現正處於越獄模式，完整重新啟動後將失去 Root 權限，需要重新越獄。軟重啟可以保留 Root 權限。</string>
     <string name="safe_mode_module_disabled">安全模式下禁止安裝模組</string>
     <string name="reboot_to_apply">重新啟動後生效</string>
     <string name="module_magisk_conflict">模組已停用，因與 Magisk 有衝突！</string>

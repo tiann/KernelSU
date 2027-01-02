@@ -31,6 +31,7 @@ import kotlinx.parcelize.Parcelize
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.util.FlashResult
 import me.weishu.kernelsu.ui.util.LkmSelection
+import me.weishu.kernelsu.ui.util.RebootSuggestion
 import me.weishu.kernelsu.ui.util.downloadBoot
 import me.weishu.kernelsu.ui.util.flashModule
 import me.weishu.kernelsu.ui.util.installBoot
@@ -105,16 +106,16 @@ fun flashModulesSequentially(
     onStdout: (String) -> Unit,
     onStderr: (String) -> Unit
 ): FlashResult {
-    var needsReboot = false
+    var rebootSuggestion = RebootSuggestion.NONE
     for (uri in uris) {
-        flashModule(uri, onStdout, onStderr).apply {
-            needsReboot = needsReboot || showReboot
-            if (code != 0) {
-                return FlashResult(code, err, needsReboot)
-            }
+        val result = flashModule(uri, onStdout, onStderr)
+        if (result.code != 0) {
+            return result.copy(rebootSuggestion = rebootSuggestion)
         }
+        // A full reboot takes precedence over a soft reboot in a batch.
+        rebootSuggestion = maxOf(rebootSuggestion, result.rebootSuggestion)
     }
-    return FlashResult(0, "", needsReboot)
+    return FlashResult(0, "", rebootSuggestion)
 }
 
 fun flashIt(
@@ -161,7 +162,7 @@ fun FlashEffect(
     text: String,
     logContent: StringBuilder,
     onTextUpdate: (String) -> Unit,
-    onShowRebootChange: (Boolean) -> Unit,
+    onRebootSuggestionChange: (RebootSuggestion) -> Unit,
     onFlashingStatusChange: (FlashingStatus) -> Unit,
     enabled: Boolean = true
 ) {
@@ -192,11 +193,11 @@ fun FlashEffect(
                         onTextUpdate(currentText)
                     }
                 }
-                if (showReboot) {
+                if (rebootSuggestion != RebootSuggestion.NONE) {
                     currentText += "\n\n\n"
                     mainHandler.post {
                         onTextUpdate(currentText)
-                        onShowRebootChange(true)
+                        onRebootSuggestionChange(rebootSuggestion)
                     }
                 }
                 mainHandler.post {
