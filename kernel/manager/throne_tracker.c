@@ -262,10 +262,14 @@ void track_throne(bool prune_only)
     loff_t pos = 0;
     loff_t line_start = 0;
     char buf[KSU_MAX_PACKAGE_NAME];
+    bool complete = false;
     for (;;) {
         ssize_t count = kernel_read(fp, &chr, sizeof(chr), &pos);
-        if (count != sizeof(chr))
+        if (count != sizeof(chr)) {
+            // Only a clean EOF right after a full line means we saw every package
+            complete = count == 0 && line_start == pos && !list_empty(&uid_list);
             break;
+        }
         if (chr != '\n')
             continue;
 
@@ -308,6 +312,13 @@ void track_throne(bool prune_only)
     // now update uid list
     struct uid_data *np;
     struct uid_data *n;
+
+    if (!complete) {
+        pr_err("%s: incomplete " SYSTEM_PACKAGES_LIST_PATH ", skip prune\n", __func__);
+        // A missing package proves nothing here, but still try to find an unknown manager
+        if (ksu_is_manager_appid_valid())
+            goto out;
+    }
 
     if (prune_only)
         goto prune;
@@ -365,7 +376,8 @@ void track_throne(bool prune_only)
 
 prune:
     // then prune the allowlist
-    ksu_prune_allowlist(is_uid_exist, &uid_list);
+    if (complete)
+        ksu_prune_allowlist(is_uid_exist, &uid_list);
 out:
     // free uid_list
     list_for_each_entry_safe (np, n, &uid_list, list) {
