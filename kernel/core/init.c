@@ -90,6 +90,12 @@ module_param_named(norc, ksu_no_custom_rc, bool, 0);
 #ifdef MODULE
 bool ksu_bundled = false;
 module_param_named(bundled, ksu_bundled, bool, 0);
+
+#ifndef CONFIG_KSU_DEBUG
+// kobject_del() also drops the parent reference on 7.3+, so keep it around to
+// put the module kobject back before mod_sysfs_teardown() runs at unload.
+static struct kobject *ksu_module_kobj_parent;
+#endif
 #endif
 
 int __init kernelsu_init(void)
@@ -211,6 +217,9 @@ int __init kernelsu_init(void)
 
 #ifdef MODULE
 #ifndef CONFIG_KSU_DEBUG
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    ksu_module_kobj_parent = THIS_MODULE->mkobj.kobj.parent;
+#endif
     kobject_del(&THIS_MODULE->mkobj.kobj);
 #endif
 #endif
@@ -248,6 +257,20 @@ void __exit kernelsu_exit(void)
     ksu_module_blacklist_exit();
 
     put_cred(ksu_cred);
+
+#ifdef MODULE
+#ifndef CONFIG_KSU_DEBUG
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    // Restore the module kobject we hid at init so free_module()'s sysfs
+    // teardown does not walk a NULL kernfs node.
+    if (ksu_module_kobj_parent && !THIS_MODULE->mkobj.kobj.sd) {
+        int err = kobject_add(&THIS_MODULE->mkobj.kobj, ksu_module_kobj_parent, "%s", THIS_MODULE->name);
+        if (err)
+            pr_warn("failed to restore module kobject: %d\n", err);
+    }
+#endif
+#endif
+#endif
 }
 
 #if NEED_OWN_STACKPROTECTOR
