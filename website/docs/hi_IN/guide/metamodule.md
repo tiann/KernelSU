@@ -264,7 +264,7 @@ done
 ```sh
 #!/system/bin/sh
 # सामान्य मॉड्यूल अनइंस्टॉल करते समय कॉल होती है
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # इमेज से मॉड्यूल की फ़ाइलें हटाएँ

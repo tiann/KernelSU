@@ -256,7 +256,7 @@ done
 ```sh
 #!/system/bin/sh
 # 解除安裝常規模組時呼叫
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # 從映像中刪除模組檔案

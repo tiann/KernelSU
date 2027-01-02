@@ -258,7 +258,7 @@ done
 ```sh
 #!/system/bin/sh
 # 卸载常规模块时调用
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # 从镜像中删除模块文件

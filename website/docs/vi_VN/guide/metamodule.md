@@ -256,7 +256,7 @@ Script này kế thừa tất cả các biến và hàm từ `install.sh` tích 
 ```sh
 #!/system/bin/sh
 # Được gọi khi gỡ cài đặt module thông thường
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # Xóa tệp module khỏi image

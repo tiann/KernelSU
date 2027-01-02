@@ -256,7 +256,7 @@ Skrip ini mewarisi semua variabel dan fungsi dari `install.sh` bawaan:
 ```sh
 #!/system/bin/sh
 # Dipanggil saat menghapus instalasi modul biasa
-MODULE_ID="$1"
+[ -n "$MODULE_ID" ] || exit 1
 IMG_MNT="/data/adb/metamodule/mnt"
 
 # Hapus file modul dari image
