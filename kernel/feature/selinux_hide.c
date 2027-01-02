@@ -377,6 +377,10 @@ call_orig:
 }
 
 static int (*inode_doinit_with_dentry_fn)(struct inode *inode, struct dentry *dentry);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0)
+static int (*cap_inode_setxattr_fn)(struct dentry *dentry, const char *name, const void *value, size_t size,
+                                    int flags) = NULL;
+#endif
 static struct ksu_lsm_hook selinux_inode_setxattr_hook;
 typedef typeof(((union security_list_options *)0)->inode_setxattr) inode_setxattr_fn;
 
@@ -390,20 +394,43 @@ static int __nocfi my_inode_setxattr(struct user_namespace *mnt_userns, struct d
 static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, const void *value, size_t size, int flags)
 #endif
 {
-    struct inode *inode = d_backing_inode(dentry);
+    struct inode *inode;
     struct inode_security_struct *isec;
     struct superblock_security_struct *sbsec;
     struct common_audit_data ad;
-    u32 sid = current_sid(), newsid, backup_sid;
+    u32 sid, newsid, backup_sid;
     int rc, backup_rc;
 
-    if (likely(current_uid().val < 10000) || strcmp(name, XATTR_NAME_SELINUX))
+    if (likely(current_uid().val < 10000))
         goto call_orig;
+
+    // Mirror native selinux_inode_setxattr() for non-SELinux xattrs
+    if (strcmp(name, XATTR_NAME_SELINUX)) {
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0)
+        if (unlikely(!cap_inode_setxattr_fn))
+            goto call_orig;
+        rc = cap_inode_setxattr_fn(dentry, name, value, size, flags);
+        if (rc)
+            return rc;
+#endif
+        inode = d_backing_inode(dentry);
+        isec = ksu_selinux_inode(inode);
+        if (unlikely(IS_ERR_OR_NULL(isec)))
+            return isec ? PTR_ERR(isec) : -EINVAL;
+        // Match __inode_security_revalidate: keep old label if reload fails
+        if (READ_ONCE(isec->initialized) != LABEL_INITIALIZED)
+            inode_doinit_with_dentry_fn(inode, dentry);
+
+        ad.type = LSM_AUDIT_DATA_DENTRY;
+        ad.u.dentry = dentry;
+        return ksu_avc_has_perm_compat(current_sid(), isec->sid, isec->sclass, FILE__SETATTR, &ad);
+    }
 
     // Keep native force parsing for callers with CAP_MAC_ADMIN
     if (!cap_capable_fn || !cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
 
+    inode = d_backing_inode(dentry);
     sbsec = ksu_selinux_superblock(inode->i_sb);
     if (!(sbsec->flags & SBLABEL_MNT))
         return -EOPNOTSUPP;
@@ -424,6 +451,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
     if (READ_ONCE(isec->initialized) != LABEL_INITIALIZED)
         inode_doinit_with_dentry_fn(inode, dentry);
 
+    sid = current_sid();
     ad.type = LSM_AUDIT_DATA_DENTRY;
     ad.u.dentry = dentry;
     rc = ksu_avc_has_perm_compat(sid, isec->sid, isec->sclass, FILE__RELABELFROM, &ad);
@@ -490,6 +518,9 @@ static int selinux_hide_init_setxattr()
         return ret;
 
     inode_doinit_with_dentry_fn = ksu_resolve_symbol_for_functable_hook("inode_doinit_with_dentry");
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0)
+    cap_inode_setxattr_fn = (void *)find_kernel_symbol_exact("cap_inode_setxattr");
+#endif
     // Set original before publishing callback to other CPUs
     selinux_inode_setxattr_hook.original = ksu_resolve_symbol_for_functable_hook("selinux_inode_setxattr");
     if (!inode_doinit_with_dentry_fn || !selinux_inode_setxattr_hook.original)
