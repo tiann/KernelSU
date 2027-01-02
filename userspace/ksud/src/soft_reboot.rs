@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use std::{
     fs::File,
     io::Write,
@@ -152,7 +153,9 @@ fn wait_for_boot_completed() -> Result<()> {
     Ok(())
 }
 
+#[allow(unreachable_code)]
 pub fn soft_reboot() -> Result<()> {
+    return crate::soft_reboot_ext::soft_reboot_v2::soft_reboot();
     // check it avoid user click "soft_reboot" in manager when version mismatch
     if let Err(e) = ksucalls::ensure_uapi_version_matched() {
         error!("{e:#}, skip soft_reboot");

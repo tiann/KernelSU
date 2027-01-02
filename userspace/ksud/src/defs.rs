@@ -8,6 +8,13 @@ mod android {
     pub const EMULATED_SOFT_REBOOT_TIMEOUT: Duration = Duration::from_secs(5);
     pub const WAITSYS_READY_TIMEOUT: Duration = Duration::from_secs(2);
     pub const WAITSYS_STOP_TIMEOUT: Duration = Duration::from_secs(5);
+    pub const SOFT_REBOOT_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
+    pub const SOFT_REBOOT_STOP_TIMEOUT: Duration = Duration::from_secs(20);
+    pub const SOFT_REBOOT_SETTLE_TIMEOUT: Duration = Duration::from_millis(500);
+    pub const SOFT_REBOOT_START_TIMEOUT: Duration = Duration::from_secs(2);
+    pub const SOFT_REBOOT_RECOVERY_TIMEOUT: Duration = Duration::from_secs(20);
+    pub const SOFT_REBOOT_POST_FS_TIMEOUT: Duration = Duration::from_secs(45);
+    pub const BOOT_COMPLETED_TIMEOUT: Duration = Duration::from_secs(120);
     pub const BOOTLOG_TIMEOUT: &str = "30s";
 
     pub const ADB_DIR: &str = "/data/adb/";
