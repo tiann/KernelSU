@@ -9,12 +9,15 @@
         "ROOT"
     ],
     "capabilities":[
-        "CAP_DAC_READ_SEARCH",
+        "CAP_CHOWN",
         "CAP_DAC_OVERRIDE",
+        "CAP_DAC_READ_SEARCH",
+        "CAP_FOWNER",
+        "CAP_FSETID",
         "CAP_SYS_ADMIN"
     ],
     "context":"u:r:ksu:s0",
-    "namespace":"INHERITED",
+    "namespace":"GLOBAL",
     "locales": {
         "bn": {
             "name": "রুট এক্সপ্লোরার",
