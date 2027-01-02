@@ -13,6 +13,7 @@
 #include "arch.h"
 #include "infra/symbol_resolver.h"
 #include "klog.h" // IWYU pragma: keep
+#include "hook/init_module_filter.h"
 #include "hook/syscall_hook_manager.h"
 #include "hook/tp_marker.h"
 #include "feature/sucompat.h"
@@ -245,6 +246,8 @@ void __init ksu_syscall_hook_manager_init(void)
     ksu_register_syscall_hook(__NR_newfstatat, ksu_hook_newfstatat);
     ksu_register_syscall_hook(__NR_faccessat, ksu_hook_faccessat);
 
+    ksu_init_module_filter_init();
+
 #if defined(CONFIG_HAVE_SYSCALL_TRACEPOINTS) && defined(CONFIG_TRACEPOINTS)
     ksu_register_sys_enter();
 #endif
@@ -256,6 +259,8 @@ void __init ksu_syscall_hook_manager_init(void)
 void __exit ksu_syscall_hook_manager_exit(void)
 {
     pr_info("hook_manager: ksu_hook_manager_exit called\n");
+    ksu_init_module_filter_exit();
+
 #if defined(CONFIG_HAVE_SYSCALL_TRACEPOINTS) && defined(CONFIG_TRACEPOINTS)
     if (sys_enter_registered) {
         remove_tp_probes();

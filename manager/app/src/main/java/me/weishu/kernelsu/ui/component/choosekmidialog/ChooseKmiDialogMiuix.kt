@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,8 +23,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.R
 import me.weishu.kernelsu.ui.util.LocalPageBackdrop
-import me.weishu.kernelsu.ui.util.getCurrentKmi
 import me.weishu.kernelsu.ui.util.getSupportedKmis
+import me.weishu.kernelsu.ui.util.orderSupportedKmis
+import me.weishu.kernelsu.ui.util.resolvePreferredKmi
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -35,19 +37,31 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ChooseKmiDialogMiuix(
     show: Boolean,
+    preferredKmi: String? = null,
+    currentKmi: String = "",
     onDismissRequest: () -> Unit,
     onSelected: (String?) -> Unit
 ) {
     val supportedKMIs by produceState(initialValue = emptyList()) {
         value = getSupportedKmis()
     }
-    val currentKmi by produceState(initialValue = "") {
-        value = getCurrentKmi()
+    val orderedKMIs = rememberSaveable(supportedKMIs) {
+        orderSupportedKmis(supportedKMIs)
     }
-    val currentSelection = rememberSaveable(currentKmi) { mutableStateOf(currentKmi) }
+    val preferred = remember(preferredKmi, currentKmi, orderedKMIs) {
+        resolvePreferredKmi(preferredKmi, currentKmi, orderedKMIs)
+    }
+    val currentSelection = rememberSaveable(currentKmi, preferred, orderedKMIs) {
+        mutableStateOf(
+            orderedKMIs.firstOrNull { it == preferred }
+                ?: orderedKMIs.firstOrNull { it == currentKmi }
+                ?: orderedKMIs.firstOrNull()
+                ?: preferred
+        )
+    }
     val cancel = {
         onDismissRequest()
-        currentSelection.value = currentKmi
+        currentSelection.value = preferred
     }
     GlassDialog(
         backdrop = LocalPageBackdrop.current,
@@ -59,10 +73,10 @@ fun ChooseKmiDialogMiuix(
         content = {
             Column(modifier = Modifier.heightIn(max = 500.dp)) {
                 LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                    items(supportedKMIs) { kmi ->
+                    items(orderedKMIs) { kmi ->
                         CheckboxPreference(
                             title = kmi,
-                            summary = if (kmi == currentKmi) stringResource(R.string.current_device_kmi) else null,
+                            summary = if (kmi == preferred) stringResource(R.string.current_device_kmi) else null,
                             insideMargin = PaddingValues(horizontal = 30.dp, vertical = 16.dp),
                             checkboxLocation = CheckboxLocation.End,
                             checked = currentSelection.value == kmi,
@@ -86,7 +100,7 @@ fun ChooseKmiDialogMiuix(
                     }
                     Spacer(modifier = Modifier.width(20.dp))
                     GlassDialogButton(
-                        enabled = supportedKMIs.contains(currentSelection.value),
+                        enabled = orderedKMIs.contains(currentSelection.value),
                         onClick = {
                             onSelected(currentSelection.value)
                             onDismissRequest()

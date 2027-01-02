@@ -18,19 +18,24 @@ on:
         default: ''
         type: string
       expected_size:
-        description: 'expected signature size'
+        description: 'Expected Manager signature size'
         required: false
         default: ''
         type: string
       expected_hash:
-        description: 'expected signature hash'
+        description: 'Expected Manager signature hash'
         required: false
         default: ''
         type: string
+      vivo:
+        description: 'Inject vivo vermagic. When true, output is suffixed with _vivo.'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build-kernelsu-ko:
-    name: Build kernelsu.ko for ${{ inputs.kmi }}
+    name: Build kernelsu.ko for ${{ inputs.kmi }}${{ inputs.vivo && ' (vivo)' || '' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
@@ -39,6 +44,54 @@ jobs:
     steps:
     - name: Checkout source code
       uses: actions/checkout@v7
+
+    - name: Inject vivo vermagic
+      if: ${{ inputs.vivo }}
+      run: |
+        set -euo pipefail
+        KMI="${{ inputs.kmi }}"
+        ANDROID_VER=$(echo "$KMI" | cut -d- -f1 | sed 's/android//')
+        KERNEL_VER=$(echo "$KMI" | cut -d- -f2)
+
+        case "$KMI" in
+          android12-5.10|android13-5.10)
+            UTS_STRING="5.10.233-android12-9-g28b19682acbc-dirty"
+            PATCH_UTS="false"
+            ;;
+          android14-6.1)
+            UTS_STRING="6.1.145-android14-11-maybe-dirty"
+            PATCH_UTS="true"
+            ;;
+          *)
+            UTS_STRING="${KERNEL_VER}.0-android${ANDROID_VER}-0-maybe-dirty"
+            PATCH_UTS="true"
+            echo "WARNING: KMI=$KMI uses generic vivo vermagic template."
+            ;;
+        esac
+
+        VMAGIC_STRING="${UTS_STRING} SMP preempt mod_unload modversions vivo aarch64"
+        VERMAGIC_FILE=$(find /opt/ddk -path "*/include/linux/vermagic.h" | head -n 1)
+        if [ -z "$VERMAGIC_FILE" ]; then
+          echo "ERROR: vermagic.h not found under /opt/ddk"
+          exit 1
+        fi
+
+        {
+          echo ""
+          echo "#undef VERMAGIC_STRING"
+          echo "#define VERMAGIC_STRING \"$VMAGIC_STRING\""
+        } >> "$VERMAGIC_FILE"
+
+        if [ "$PATCH_UTS" = "true" ]; then
+          UTS_FILE=$(find /opt/ddk -path "*/include/generated/utsrelease.h" | head -n 1)
+          if [ -n "$UTS_FILE" ]; then
+            {
+              echo ""
+              echo "#undef UTS_RELEASE"
+              echo "#define UTS_RELEASE \"$UTS_STRING\""
+            } >> "$UTS_FILE"
+          fi
+        fi
 
     - name: Build kernelsu.ko
       env:
@@ -53,8 +106,13 @@ jobs:
         echo "=== Building kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
 
         EXTRA_ARGS=""
-        if [ -n "$PACKAGE_NAME" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
+        if [ -n "$EXPECTED_SIZE" ] && [ -z "$EXPECTED_HASH" ]; then
+          echo "ERROR: expected_hash must be provided when expected_size is set."
+          exit 1
+        fi
+        if [ -z "$EXPECTED_SIZE" ] && [ -n "$EXPECTED_HASH" ]; then
+          echo "ERROR: expected_size must be provided when expected_hash is set."
+          exit 1
         fi
         if [ -n "$EXPECTED_SIZE" ]; then
           EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
@@ -65,6 +123,9 @@ jobs:
         if [ "${{ github.event_name }}" = "pull_request" ]; then
           EXTRA_ARGS="$EXTRA_ARGS KSU_IS_PR_BUILD=1"
         fi
+        if [ -n "$PACKAGE_NAME" ]; then
+          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
+        fi
         CONFIG_KSU=m CC=clang make $EXTRA_ARGS
         
         echo "=== Build completed ==="
@@ -74,7 +135,11 @@ jobs:
         mkdir -p $OUT_DIR
 
         # Copy with KMI-specific naming
-        OUTPUT_NAME="${{ inputs.kmi }}_kernelsu.ko"
+        SUFFIX=""
+        if [ "${{ inputs.vivo }}" = "true" ]; then
+          SUFFIX="_vivo"
+        fi
+        OUTPUT_NAME="${{ inputs.kmi }}${SUFFIX}_kernelsu.ko"
         cp kernelsu.ko "$OUT_DIR/$OUTPUT_NAME"
         
         echo "Copied to: $OUT_DIR/$OUTPUT_NAME"
@@ -86,10 +151,11 @@ jobs:
     - name: Upload kernelsu.ko artifact
       uses: actions/upload-artifact@v7
       with:
-        name: aarch64-${{ inputs.kmi }}-lkm
-        path: /github/workspace/out/aarch64/${{ inputs.kmi }}_kernelsu.ko
+        name: aarch64-${{ inputs.kmi }}${{ inputs.vivo && '-vivo' || '' }}-lkm
+        path: /github/workspace/out/aarch64/${{ inputs.kmi }}${{ inputs.vivo && '_vivo' || '' }}_kernelsu.ko
 
     - name: Build kernelsu.ko for x64
+      if: ${{ !inputs.vivo }}
       env:
         PACKAGE_NAME: ${{ inputs.package_name }}
         EXPECTED_SIZE: ${{ inputs.expected_size }}
@@ -133,8 +199,13 @@ jobs:
         echo "=== Building x64 kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
 
         EXTRA_ARGS=""
-        if [ -n "$PACKAGE_NAME" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
+        if [ -n "$EXPECTED_SIZE" ] && [ -z "$EXPECTED_HASH" ]; then
+          echo "ERROR: expected_hash must be provided when expected_size is set."
+          exit 1
+        fi
+        if [ -z "$EXPECTED_SIZE" ] && [ -n "$EXPECTED_HASH" ]; then
+          echo "ERROR: expected_size must be provided when expected_hash is set."
+          exit 1
         fi
         if [ -n "$EXPECTED_SIZE" ]; then
           EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
@@ -144,6 +215,9 @@ jobs:
         fi
         if [ "${{ github.event_name }}" = "pull_request" ]; then
           EXTRA_ARGS="$EXTRA_ARGS KSU_IS_PR_BUILD=1"
+        fi
+        if [ -n "$PACKAGE_NAME" ]; then
+          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
         fi
         
         MDIR=$(realpath .)
@@ -171,6 +245,7 @@ jobs:
         echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
         
     - name: Upload x64 kernelsu.ko artifact
+      if: ${{ !inputs.vivo }}
       uses: actions/upload-artifact@v7
       with:
         name: x86_64-${{ inputs.kmi }}-lkm

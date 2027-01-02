@@ -297,6 +297,9 @@
     <string name="no_such_module">Module %s does not exist</string>
     <string name="module_unavailable">Module %s is disabled, updating, or pending removal</string>
     <string name="select_file_tip_nogki">Please select the GKI device image file you want to patch!</string>
+    <string name="install_only_support_boot_family_image">Only boot.img, init_boot.img, or vendor_boot.img can be patched.</string>
+    <string name="install_only_support_boot_family_partition">Only boot, init_boot, or vendor_boot partitions can be patched.</string>
+    <string name="vendor_boot_rmvr_lkm_not_used">vendor_boot cleanup only removes vr/vklp; the selected LKM is not installed.</string>
     <string name="current_kmi">KMI version of this device: %s</string>
     <string name="current_device_kmi">This device KMI</string>
     <string name="settings_enable_blur">Blur</string>

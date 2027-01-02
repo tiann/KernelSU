@@ -1,5 +1,6 @@
 #![allow(clippy::ref_option, clippy::needless_pass_by_value)]
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Cursor, Seek, SeekFrom};
 use std::path::Path;
@@ -19,6 +20,18 @@ use regex_lite::Regex;
 use crate::assets;
 use crate::feature_id::{FeatureId, parse_feature_id};
 
+type EmbeddedAsset = Box<dyn AsRef<[u8]>>;
+type EmbeddedModuleAssets = (EmbeddedAsset, Option<EmbeddedAsset>);
+
+const BOOT_PARTITION_BOOT: &str = "boot";
+const BOOT_PARTITION_INIT_BOOT: &str = "init_boot";
+const BOOT_PARTITION_VENDOR_BOOT: &str = "vendor_boot";
+const BOOT_FAMILY_PARTITIONS: [&str; 3] = [
+    BOOT_PARTITION_BOOT,
+    BOOT_PARTITION_INIT_BOOT,
+    BOOT_PARTITION_VENDOR_BOOT,
+];
+
 #[cfg(target_os = "android")]
 mod android {
     use super::Result;
@@ -35,6 +48,10 @@ mod android {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
+    use super::{
+        BOOT_FAMILY_PARTITIONS, BOOT_PARTITION_BOOT, BOOT_PARTITION_INIT_BOOT,
+        BOOT_PARTITION_VENDOR_BOOT,
+    };
     use crate::utils;
 
     pub(super) fn ensure_gki_kernel() -> Result<()> {
@@ -105,8 +122,12 @@ mod android {
         bail!("Parse KMI from modules failed")
     }
 
-    pub fn get_current_kmi() -> Result<String> {
+    fn detect_current_base_kmi() -> Result<String> {
         parse_kmi_from_uname().or_else(|_| parse_kmi_from_modules())
+    }
+
+    pub fn get_current_kmi() -> Result<String> {
+        detect_current_base_kmi()
     }
 
     fn calculate_sha1(file_path: impl AsRef<Path>) -> Result<String> {
@@ -205,6 +226,60 @@ mod android {
         Ok(())
     }
 
+    pub(super) fn backup_vendor_boot(image: &Path) -> Result<PathBuf> {
+        const PREFIX: &str = "kernelsu_vendor_boot_backup_";
+        let sha1 = calculate_sha1(image)?;
+        let target = PathBuf::from(KSU_BACKUP_DIR).join(format!("{PREFIX}{sha1}.img"));
+        if target.is_file() {
+            if calculate_sha1(&target)? == sha1 {
+                println!("- Existing vendor_boot backup: {}", target.display());
+                return Ok(target);
+            }
+            println!(
+                "- Existing vendor_boot backup is incomplete; replacing it atomically: {}",
+                target.display()
+            );
+        }
+
+        utils::ensure_dir_exists(Path::new(KSU_BACKUP_DIR))?;
+        println!("- Backing up vendor_boot before rmvr");
+        let temporary = target.with_extension(format!("img.tmp.{}", std::process::id()));
+        if temporary.exists() {
+            std::fs::remove_file(&temporary)
+                .with_context(|| format!("remove stale backup {}", temporary.display()))?;
+        }
+        let backup_result = (|| -> Result<()> {
+            let mut target_file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&temporary)?;
+            let mut source = OpenOptions::new().read(true).open(image)?;
+            let copied = std::io::copy(&mut source, &mut target_file)
+                .with_context(|| format!("backup vendor_boot to {}", temporary.display()))?;
+            target_file.sync_all()?;
+            ensure!(
+                target_file.metadata()?.len() == copied,
+                "vendor_boot backup length changed while writing"
+            );
+            drop(target_file);
+            ensure!(
+                calculate_sha1(&temporary)? == sha1,
+                "vendor_boot backup verification failed"
+            );
+            std::fs::rename(&temporary, &target).with_context(|| {
+                format!("atomically install vendor_boot backup {}", target.display())
+            })?;
+            File::open(KSU_BACKUP_DIR)?.sync_all()?;
+            Ok(())
+        })();
+        if backup_result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        backup_result?;
+        println!("- Vendor_boot backup: {}", target.display());
+        Ok(target)
+    }
+
     pub(super) fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
         let mut blk = std::fs::OpenOptions::new()
             .write(true)
@@ -231,23 +306,27 @@ mod android {
     ) -> String {
         let slot_suffix = get_slot_suffix(false);
         let skip_init_boot = kmi.starts_with("android12-");
-        let init_boot_exist =
-            Path::new(&format!("/dev/block/by-name/init_boot{slot_suffix}")).exists();
+        let init_boot_exist = Path::new(&format!(
+            "/dev/block/by-name/{BOOT_PARTITION_INIT_BOOT}{slot_suffix}"
+        ))
+        .exists();
 
         // if specific partition is specified, use it
         if let Some(part) = partition {
             return match part.as_str() {
-                "boot" | "init_boot" | "vendor_boot" => part.clone(),
-                _ => "boot".to_string(),
+                BOOT_PARTITION_BOOT | BOOT_PARTITION_INIT_BOOT | BOOT_PARTITION_VENDOR_BOOT => {
+                    part.clone()
+                }
+                _ => BOOT_PARTITION_BOOT.to_string(),
             };
         }
 
         // if init_boot exists and not skipping it, use it
         if !is_replace_kernel && init_boot_exist && !skip_init_boot {
-            return "init_boot".to_string();
+            return BOOT_PARTITION_INIT_BOOT.to_string();
         }
 
-        "boot".to_string()
+        BOOT_PARTITION_BOOT.to_string()
     }
 
     pub fn get_slot_suffix(ota: bool) -> String {
@@ -264,8 +343,7 @@ mod android {
 
     pub fn list_available_partitions() -> Vec<String> {
         let slot_suffix = get_slot_suffix(false);
-        let candidates = vec!["boot", "init_boot", "vendor_boot"];
-        candidates
+        BOOT_FAMILY_PARTITIONS
             .into_iter()
             .filter(|name| Path::new(&format!("/dev/block/by-name/{name}{slot_suffix}")).exists())
             .map(ToString::to_string)
@@ -438,6 +516,46 @@ fn extract_ramdisk(ramdisk_image: &RamdiskImage) -> Result<(Cpio, Option<usize>)
     }
 }
 
+const DEFAULT_VENDOR_RMVR_MODULES: [&str; 2] = ["vr", "vklp"];
+
+#[derive(Debug, Default, Eq, PartialEq)]
+struct VendorModuleCleanupReport {
+    removed_modules: usize,
+    updated_indexes: usize,
+}
+
+impl VendorModuleCleanupReport {
+    const fn changed(&self) -> bool {
+        self.removed_modules > 0 || self.updated_indexes > 0
+    }
+
+    const fn merge(&mut self, other: Self) {
+        self.removed_modules += other.removed_modules;
+        self.updated_indexes += other.updated_indexes;
+    }
+}
+
+const fn is_vendor_boot_version(version: BootImageVersion) -> bool {
+    matches!(version, BootImageVersion::Vendor(_))
+}
+
+pub fn classify_image(image: &Path) -> Result<String> {
+    ensure!(image.exists(), "boot image not found");
+    let boot_image_data = map_file(image)?;
+    let boot_image = BootImage::parse(&boot_image_data)?;
+    enforce_bootimage_version(&boot_image)?;
+
+    Ok(match boot_image.get_header().get_version() {
+        BootImageVersion::Vendor(_) => BOOT_PARTITION_VENDOR_BOOT.to_string(),
+        BootImageVersion::Android(_) if boot_image.get_blocks().get_kernel().is_some() => {
+            BOOT_PARTITION_BOOT.to_string()
+        }
+        BootImageVersion::Android(_) | BootImageVersion::RawRamdisk => {
+            BOOT_PARTITION_INIT_BOOT.to_string()
+        }
+    })
+}
+
 fn enforce_bootimage_version(boot: &BootImage<'_>) -> Result<()> {
     if let BootImageVersion::Android(ver) = boot.get_header().get_version()
         && ver < 3
@@ -445,6 +563,372 @@ fn enforce_bootimage_version(boot: &BootImage<'_>) -> Result<()> {
         bail!("bootimage version {ver} is not supported!")
     }
     Ok(())
+}
+
+fn strip_module_compression_suffix(name: &str) -> &str {
+    [".gz", ".xz", ".zst", ".lz4"]
+        .into_iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .unwrap_or(name)
+}
+
+fn normalize_module_stem(value: &str, require_ko_suffix: bool) -> Option<String> {
+    let value = value.trim().trim_matches(|c| matches!(c, ':' | ','));
+    let basename = value.rsplit('/').next().unwrap_or(value);
+    let basename = strip_module_compression_suffix(basename);
+    let stem = if let Some(stem) = basename.strip_suffix(".ko") {
+        stem
+    } else if require_ko_suffix {
+        return None;
+    } else {
+        basename
+    };
+
+    (!stem.is_empty()).then(|| stem.replace('-', "_").to_ascii_lowercase())
+}
+
+fn is_target_module_reference(value: &str, targets: &BTreeSet<String>) -> bool {
+    normalize_module_stem(value, false).is_some_and(|stem| targets.contains(&stem))
+}
+
+fn normalized_cpio_path(path: &str) -> &str {
+    let mut normalized = path.trim_start_matches('/');
+    while let Some(stripped) = normalized.strip_prefix("./") {
+        normalized = stripped;
+    }
+    normalized
+}
+
+fn is_target_module_path(path: &str, targets: &BTreeSet<String>) -> bool {
+    let path = normalized_cpio_path(path);
+    path.starts_with("lib/modules/")
+        && normalize_module_stem(path, true).is_some_and(|stem| targets.contains(&stem))
+}
+
+fn detect_boot_image_kind_by_name(path: &Path) -> Option<&'static str> {
+    let normalized = path.file_name()?.to_str()?.to_ascii_lowercase();
+    if normalized.ends_with(&format!("{BOOT_PARTITION_VENDOR_BOOT}.img")) {
+        Some(BOOT_PARTITION_VENDOR_BOOT)
+    } else if normalized.ends_with(&format!("{BOOT_PARTITION_INIT_BOOT}.img")) {
+        Some(BOOT_PARTITION_INIT_BOOT)
+    } else if normalized.ends_with(&format!("{BOOT_PARTITION_BOOT}.img")) {
+        Some(BOOT_PARTITION_BOOT)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "android")]
+fn resolve_boot_image_kind_for_output(
+    image_file: Option<&Path>,
+    partition: Option<&str>,
+) -> Option<String> {
+    image_file
+        .and_then(detect_boot_image_kind_by_name)
+        .map(str::to_string)
+        .or_else(|| {
+            partition
+                .filter(|value| BOOT_FAMILY_PARTITIONS.contains(value))
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            image_file.and_then(|path| {
+                classify_image(path)
+                    .ok()
+                    .filter(|kind| BOOT_FAMILY_PARTITIONS.contains(&kind.as_str()))
+            })
+        })
+}
+
+#[cfg(not(target_os = "android"))]
+fn resolve_boot_image_kind_for_output(
+    image_file: Option<&Path>,
+    _partition: Option<&str>,
+) -> Option<String> {
+    image_file
+        .and_then(detect_boot_image_kind_by_name)
+        .map(str::to_string)
+        .or_else(|| {
+            image_file.and_then(|path| {
+                classify_image(path)
+                    .ok()
+                    .filter(|kind| BOOT_FAMILY_PARTITIONS.contains(&kind.as_str()))
+            })
+        })
+}
+
+fn build_patched_output_name(kind: Option<&str>) -> String {
+    let now = chrono::Utc::now();
+    kind.map_or_else(
+        || format!("kernelsu_patched_{}.img", now.format("%Y%m%d_%H%M%S")),
+        |kind| {
+            format!(
+                "kernelsu_patched_{}_{}.img",
+                kind,
+                now.format("%Y%m%d_%H%M%S")
+            )
+        },
+    )
+}
+
+fn build_restore_output_name(kind: Option<&str>) -> String {
+    let now = chrono::Utc::now();
+    kind.map_or_else(
+        || format!("kernelsu_restore_{}.img", now.format("%Y%m%d_%H%M%S")),
+        |kind| {
+            format!(
+                "kernelsu_restore_{}_{}.img",
+                kind,
+                now.format("%Y%m%d_%H%M%S")
+            )
+        },
+    )
+}
+
+fn rewrite_module_index_line(
+    index_name: &str,
+    line: &str,
+    targets: &BTreeSet<String>,
+) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return Some(line.to_string());
+    }
+
+    let (content, comment) = line
+        .split_once('#')
+        .map_or((line, None), |(body, tail)| (body, Some(tail)));
+    let tokens = content.split_whitespace().collect::<Vec<_>>();
+
+    let attach_comment = |mut rebuilt: String| {
+        if let Some(comment) = comment {
+            if !rebuilt.is_empty() && !rebuilt.ends_with(' ') {
+                rebuilt.push(' ');
+            }
+            rebuilt.push('#');
+            rebuilt.push_str(comment);
+        }
+        rebuilt
+    };
+
+    match index_name {
+        "modules.dep" => {
+            let Some((module, dependencies)) = content.split_once(':') else {
+                return Some(line.to_string());
+            };
+            if is_target_module_reference(module, targets) {
+                return None;
+            }
+
+            let kept = dependencies
+                .split_whitespace()
+                .filter(|dependency| !is_target_module_reference(dependency, targets))
+                .collect::<Vec<_>>();
+            let rebuilt = if kept.is_empty() {
+                format!("{}:", module.trim_end())
+            } else {
+                format!("{}: {}", module.trim_end(), kept.join(" "))
+            };
+            Some(attach_comment(rebuilt))
+        }
+        "modules.softdep" => {
+            if tokens.len() >= 2 && is_target_module_reference(tokens[1], targets) {
+                return None;
+            }
+            let rebuilt = tokens
+                .into_iter()
+                .filter(|token| {
+                    matches!(*token, "softdep" | "pre:" | "post:")
+                        || !is_target_module_reference(token, targets)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(attach_comment(rebuilt))
+        }
+        "modules.alias" => {
+            if tokens.first() == Some(&"alias")
+                && tokens
+                    .last()
+                    .is_some_and(|module| is_target_module_reference(module, targets))
+            {
+                None
+            } else {
+                Some(line.to_string())
+            }
+        }
+        "modules.options" | "modules.blocklist" => {
+            if tokens.len() >= 2 && is_target_module_reference(tokens[1], targets) {
+                None
+            } else {
+                Some(line.to_string())
+            }
+        }
+        name if name == "modules.load"
+            || name.starts_with("modules.load.")
+            || name == "modules.order" =>
+        {
+            if tokens
+                .first()
+                .is_some_and(|module| is_target_module_reference(module, targets))
+            {
+                None
+            } else {
+                Some(line.to_string())
+            }
+        }
+        _ => Some(line.to_string()),
+    }
+}
+
+fn rewrite_module_index(
+    index_path: &str,
+    data: &[u8],
+    targets: &BTreeSet<String>,
+) -> Result<Option<Vec<u8>>> {
+    let index_name = index_path.rsplit('/').next().unwrap_or(index_path);
+    let text = std::str::from_utf8(data)
+        .with_context(|| format!("{index_path} is not a UTF-8 module index"))?;
+    let trailing_newline = text.ends_with('\n');
+    let mut changed = false;
+    let mut output = Vec::new();
+
+    for line in text.lines() {
+        match rewrite_module_index_line(index_name, line.trim_end_matches('\r'), targets) {
+            Some(rebuilt) => {
+                changed |= rebuilt != line;
+                output.push(rebuilt);
+            }
+            None => changed = true,
+        }
+    }
+
+    if !changed {
+        return Ok(None);
+    }
+
+    let mut rebuilt = output.join("\n");
+    if trailing_newline && !rebuilt.is_empty() {
+        rebuilt.push('\n');
+    }
+    Ok(Some(rebuilt.into_bytes()))
+}
+
+fn is_supported_module_index(path: &str) -> bool {
+    let path = normalized_cpio_path(path);
+    if !path.starts_with("lib/modules/") {
+        return false;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    matches!(
+        name,
+        "modules.dep"
+            | "modules.softdep"
+            | "modules.alias"
+            | "modules.options"
+            | "modules.blocklist"
+            | "modules.load"
+            | "modules.order"
+    ) || name.starts_with("modules.load.")
+}
+
+fn remove_vendor_modules(cpio: &mut Cpio) -> Result<VendorModuleCleanupReport> {
+    let targets = DEFAULT_VENDOR_RMVR_MODULES
+        .into_iter()
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>();
+    let paths = cpio.entries().keys().cloned().collect::<Vec<_>>();
+    let mut report = VendorModuleCleanupReport::default();
+
+    for path in paths
+        .iter()
+        .filter(|path| is_target_module_path(path, &targets))
+    {
+        ensure!(
+            path.as_str() == normalized_cpio_path(path),
+            "unsupported non-canonical CPIO path: {path}"
+        );
+        println!("- Removing vendor module {path}");
+        cpio.rm(path, false);
+        report.removed_modules += 1;
+    }
+
+    for index_path in paths.iter().filter(|path| is_supported_module_index(path)) {
+        ensure!(
+            index_path.as_str() == normalized_cpio_path(index_path),
+            "unsupported non-canonical CPIO path: {index_path}"
+        );
+        let data = cpio
+            .entry_by_name(index_path)
+            .and_then(CpioEntry::data)
+            .unwrap_or_default()
+            .to_vec();
+        let Some(rebuilt) = rewrite_module_index(index_path, &data, &targets)? else {
+            continue;
+        };
+
+        println!("- Cleaning vendor module references in {index_path}");
+        cpio.rm(index_path, false);
+        cpio.add(index_path, CpioEntry::regular(0o644, Box::new(rebuilt)))?;
+        report.updated_indexes += 1;
+    }
+
+    Ok(report)
+}
+
+fn remove_modules_from_vendor_boot(boot_image: &BootImage<'_>) -> Result<Option<Vec<u8>>> {
+    ensure!(
+        is_vendor_boot_version(boot_image.get_header().get_version()),
+        "rmvr only accepts a vendor_boot image"
+    );
+    let ramdisk = boot_image
+        .get_blocks()
+        .get_ramdisk()
+        .context("vendor_boot image has no ramdisk")?;
+    let mut patcher = BootImagePatchOption::new(boot_image);
+    let mut total = VendorModuleCleanupReport::default();
+
+    if ramdisk.is_vendor_ramdisk() {
+        for (index, fragment) in ramdisk.iter_vendor_ramdisk().enumerate() {
+            let name = fragment.get_name().unwrap_or("<invalid-name>");
+            let mut data = Vec::new();
+            fragment
+                .dump(&mut data, false)
+                .with_context(|| format!("unpack vendor ramdisk fragment {index} ({name})"))?;
+            let mut cpio = Cpio::load_from_data(&data)
+                .with_context(|| format!("parse vendor ramdisk fragment {index} ({name})"))?;
+            let report = remove_vendor_modules(&mut cpio)?;
+            if report.changed() {
+                let mut rebuilt = Vec::new();
+                cpio.dump(&mut rebuilt)?;
+                patcher.replace_vendor_ramdisk(index, Box::new(Cursor::new(rebuilt)), false);
+            }
+            total.merge(report);
+        }
+    } else {
+        let mut data = Vec::new();
+        ramdisk.dump(&mut data, false)?;
+        let mut cpio = Cpio::load_from_data(&data).context("parse vendor_boot ramdisk")?;
+        let report = remove_vendor_modules(&mut cpio)?;
+        if report.changed() {
+            let mut rebuilt = Vec::new();
+            cpio.dump(&mut rebuilt)?;
+            patcher.replace_ramdisk(Box::new(Cursor::new(rebuilt)), false);
+        }
+        total.merge(report);
+    }
+
+    if !total.changed() {
+        println!("- No vr/vklp modules or index references found; image is unchanged");
+        return Ok(None);
+    }
+
+    println!(
+        "- Removed {} module file(s) and updated {} module index file(s)",
+        total.removed_modules, total.updated_indexes
+    );
+    let mut output = Cursor::new(Vec::new());
+    patcher.patch(&mut output)?;
+    Ok(Some(output.into_inner()))
 }
 
 #[allow(clippy::struct_excessive_bools)]
@@ -539,6 +1023,139 @@ pub struct BootPatchArgs {
     /// Patching ramdisk instead of boot image. This is used for AVD ramdisk
     #[arg(long, default_value = "false")]
     ramdisk: bool,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct VendorBootRmvrArgs {
+    /// vendor_boot image path; when omitted on Android, use the current slot vendor_boot
+    #[arg(short, long)]
+    pub boot: Option<PathBuf>,
+
+    /// use the other slot when the image path is omitted
+    #[cfg(target_os = "android")]
+    #[arg(short = 'u', long, default_value = "false")]
+    pub ota: bool,
+
+    /// flash the cleaned image back to vendor_boot
+    #[cfg(target_os = "android")]
+    #[arg(short, long, default_value = "false")]
+    pub flash: bool,
+
+    /// output directory
+    #[arg(short, long, default_value = None)]
+    pub out: Option<PathBuf>,
+
+    /// output file name
+    #[arg(long, default_value = None)]
+    pub out_name: Option<String>,
+
+    /// accepted for Manager partition routing; only vendor_boot is valid
+    #[cfg(target_os = "android")]
+    #[arg(long, default_value = None)]
+    pub partition: Option<String>,
+}
+
+pub fn patch_rmvr(args: VendorBootRmvrArgs) -> Result<()> {
+    let inner = move || {
+        let VendorBootRmvrArgs {
+            boot: image,
+            out,
+            out_name,
+            #[cfg(target_os = "android")]
+            ota,
+            #[cfg(target_os = "android")]
+            flash,
+            #[cfg(target_os = "android")]
+            partition,
+        } = args;
+
+        println!(include_str!("banner"));
+        println!("- Mode: vendor_boot rmvr (vr.ko and vklp.ko)");
+
+        #[cfg(target_os = "android")]
+        let image_supplied = image.is_some();
+        let boot_image_file = if let Some(image) = image {
+            ensure!(image.exists(), "vendor_boot image not found");
+            std::fs::canonicalize(image)?
+        } else {
+            #[cfg(target_os = "android")]
+            {
+                if let Some(partition) = partition {
+                    ensure!(
+                        partition == BOOT_PARTITION_VENDOR_BOOT,
+                        "rmvr can only target the vendor_boot partition"
+                    );
+                }
+                let slot_suffix = get_slot_suffix(ota);
+                PathBuf::from(format!(
+                    "/dev/block/by-name/{BOOT_PARTITION_VENDOR_BOOT}{slot_suffix}"
+                ))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                bail!("Please specify a vendor_boot image");
+            }
+        };
+
+        #[cfg(target_os = "android")]
+        println!("- Bootdevice: {}", boot_image_file.display());
+        println!("- Parsing vendor_boot image");
+
+        let boot_image_data = map_file(&boot_image_file)?;
+        let boot_image = BootImage::parse(&boot_image_data)?;
+        ensure!(
+            is_vendor_boot_version(boot_image.get_header().get_version()),
+            "rmvr rejected a non-vendor_boot image"
+        );
+
+        let patched = remove_modules_from_vendor_boot(&boot_image)?;
+        let changed = patched.is_some();
+        let new_boot_bytes = patched.unwrap_or_else(|| boot_image_data.to_vec());
+
+        println!("- KERNELSU_RMVR_CHANGED={}", u8::from(changed));
+
+        drop(boot_image);
+        drop(boot_image_data);
+
+        #[cfg(target_os = "android")]
+        if flash {
+            if changed {
+                let backup = backup_vendor_boot(&boot_image_file)?;
+                println!("- Restore source if needed: {}", backup.display());
+                println!("- Flashing cleaned vendor_boot image");
+                flash_partition(&boot_image_file.display().to_string(), &new_boot_bytes)?;
+            } else {
+                println!("- Skipping flash because vendor_boot did not need cleanup");
+            }
+        }
+
+        #[cfg(target_os = "android")]
+        let should_write_output = image_supplied || !flash || out_name.is_some() || out.is_some();
+        #[cfg(not(target_os = "android"))]
+        let should_write_output = true;
+
+        if should_write_output {
+            let output_dir = out.unwrap_or(std::env::current_dir()?);
+            let name = out_name.unwrap_or_else(|| {
+                let now = chrono::Utc::now();
+                format!("kernelsu_rmvr_{}.img", now.format("%Y%m%d_%H%M%S"))
+            });
+            let output_image = output_dir.join(name);
+            std::fs::write(&output_image, &new_boot_bytes)
+                .context("write cleaned vendor_boot image")?;
+            println!("- Output file is written to");
+            println!("- {}", output_image.display().to_string().trim_matches('"'));
+        }
+
+        println!("- Done!");
+        Ok(())
+    };
+
+    let result = inner();
+    if let Err(ref error) = result {
+        println!("- rmvr Error: {error}");
+    }
+    result
 }
 
 /// KernelSU module params, stored in ramdisk `/ksu_config` (boot-patch) or the
@@ -778,8 +1395,7 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         #[cfg(target_os = "android")]
         let _ = assets::ensure_binaries(false);
 
-        println!("- Preparing assets");
-        println!("- Unpacking boot image");
+        println!("- Parsing boot image");
         let boot_image_data = map_file(&boot_image_file)?;
         let boot_image = if ramdisk {
             BootImage::parse_raw_ramdisk(&boot_image_data)?
@@ -787,6 +1403,10 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             BootImage::parse(&boot_image_data)?
         };
         enforce_bootimage_version(&boot_image)?;
+        ensure!(
+            !is_vendor_boot_version(boot_image.get_header().get_version()),
+            "vendor_boot must be handled by boot-patch-rmvr"
+        );
 
         let mut patcher = BootImagePatchOption::new(&boot_image);
 
@@ -801,23 +1421,33 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             patcher.replace_kernel(Box::new(Cursor::new(kernel_data)), false);
         }
 
-        let kernelsu_ko: Box<dyn AsRef<[u8]>> = if no_install {
-            Box::new(Vec::<u8>::new())
+        let (kernelsu_ko, kernelsu_vivo_ko): EmbeddedModuleAssets = if no_install {
+            (Box::new(Vec::<u8>::new()), None)
         } else if let Some(kmod_path) = kmod {
-            Box::new(map_file(&kmod_path)?)
+            (Box::new(map_file(&kmod_path)?), None)
         } else {
             #[cfg(target_os = "android")]
             {
                 println!("- KMI: {kmi}");
                 let name = format!("{kmi}_kernelsu.ko");
-                assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?
+                let vivo_name = format!("{kmi}_vivo_kernelsu.ko");
+                let kernelsu_ko =
+                    assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?;
+                let kernelsu_vivo_ko = assets::get_asset(&vivo_name).ok();
+                if kernelsu_vivo_ko.is_some() {
+                    println!("- Found vivo fallback module: {vivo_name}");
+                }
+                (kernelsu_ko, kernelsu_vivo_ko)
             }
             #[cfg(not(target_os = "android"))]
             {
                 println!("- KMI: {kmi}");
                 println!("- Arch: {arch}");
                 let name = format!("{arch}/{kmi}_kernelsu.ko");
-                assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?
+                (
+                    assets::get_asset(&name).with_context(|| format!("Failed to load {name}"))?,
+                    None,
+                )
             }
         };
 
@@ -826,13 +1456,13 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         } else if let Some(init_path) = init {
             Box::new(map_file(&init_path)?)
         } else {
-            #[cfg(not(target_os = "android"))]
-            {
-                assets::get_asset(&format!("{arch}/ksuinit")).context("Failed to load ksuinit")?
-            }
             #[cfg(target_os = "android")]
             {
                 assets::get_asset("ksuinit").context("Failed to load ksuinit")?
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                assets::get_asset(&format!("{arch}/ksuinit")).context("Failed to load ksuinit")?
             }
         };
 
@@ -859,6 +1489,14 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
 
             cpio.add("init", CpioEntry::regular(0o755, ksu_init))?;
             cpio.add("kernelsu.ko", CpioEntry::regular(0o755, kernelsu_ko))?;
+            if let Some(kernelsu_vivo_ko) = kernelsu_vivo_ko {
+                cpio.add(
+                    "kernelsu_vivo.ko",
+                    CpioEntry::regular(0o755, kernelsu_vivo_ko),
+                )?;
+            } else {
+                cpio.rm("kernelsu_vivo.ko", false);
+            }
 
             #[cfg(target_os = "android")]
             if (backup || (!is_kernelsu_patched && flash))
@@ -958,10 +1596,19 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
 
         if should_write_output {
             let output_dir = out.unwrap_or(std::env::current_dir()?);
-            let name = out_name.unwrap_or_else(|| {
-                let now = chrono::Utc::now();
-                format!("kernelsu_patched_{}.img", now.format("%Y%m%d_%H%M%S"))
-            });
+            let output_kind =
+                resolve_boot_image_kind_for_output(Some(boot_image_file.as_path()), {
+                    #[cfg(target_os = "android")]
+                    {
+                        partition.as_deref()
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        None
+                    }
+                });
+            let name =
+                out_name.unwrap_or_else(|| build_patched_output_name(output_kind.as_deref()));
             let output_image = output_dir.join(name);
             std::fs::write(&output_image, &new_boot_bytes).context("write out new boot failed")?;
             println!("- Output file is written to");
@@ -1127,10 +1774,8 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
 
     if should_write_output {
         let output_dir = out.unwrap_or(std::env::current_dir()?);
-        let name = out_name.unwrap_or_else(|| {
-            let now = chrono::Utc::now();
-            format!("kernelsu_restore_{}.img", now.format("%Y%m%d_%H%M%S"))
-        });
+        let output_kind = resolve_boot_image_kind_for_output(Some(&boot_image_file), None);
+        let name = out_name.unwrap_or_else(|| build_restore_output_name(output_kind.as_deref()));
         let output_image = output_dir.join(name);
         std::fs::write(&output_image, &new_boot_bytes).context("copy out new boot failed")?;
         println!("- Output file is written to");
@@ -1148,6 +1793,7 @@ fn rebuild_without_ksu(
 ) -> Result<Vec<u8>> {
     println!("- Removing KernelSU from boot image");
     cpio.rm("kernelsu.ko", false);
+    cpio.rm("kernelsu_vivo.ko", false);
     if cpio.exists("init.real") {
         cpio.mv("init.real", "init")?;
     }

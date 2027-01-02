@@ -276,7 +276,9 @@
     <string name="no_such_module">模块 %s 不存在</string>
     <string name="module_unavailable">模块 %s 被禁用，待更新或待卸载</string>
     <string name="select_file_tip_nogki">请选择要修补的 GKI 设备镜像文件</string>
-    <string name="current_kmi">本设备 KMI 版本：%s</string>
+    <string name="install_only_support_boot_family_image">仅支持修补 boot.img、init_boot.img 或 vendor_boot.img。</string>
+    <string name="install_only_support_boot_family_partition">仅支持修补 boot、init_boot 或 vendor_boot 分区。</string>
+    <string name="current_kmi">本设备 KMI 版本: %s</string>
     <string name="current_device_kmi">当前设备的 KMI</string>
     <string name="module_action_success">模块 action 执行成功。</string>
     <string name="settings_enable_blur">模糊</string>
@@ -333,6 +335,7 @@
     <string name="nav_rail_collapse">收起导航栏</string>
     <string name="settings_navigation_badge">导航栏角标</string>
     <string name="settings_navigation_badge_summary">在导航栏显示已授权应用和已启用模块数量</string>
+    <string name="vendor_boot_rmvr_lkm_not_used">vendor_boot 清理只会移除 vr/vklp，不会安装所选的 LKM。</string>
     <string name="module_repo_script_badge">脚本</string>
     <string name="script_run">运行</string>
     <string name="script_run_title">运行脚本</string>
