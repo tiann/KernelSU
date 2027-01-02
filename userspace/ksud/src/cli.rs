@@ -65,6 +65,11 @@ enum Commands {
         package_name: String,
     },
 
+    /// Soft-reboot zygote lifecycle guard (lifehide)
+    Lifehide {
+        #[command(subcommand)]
+        command: Lifehide,
+    },
     /// Emulate system reboot
     SoftReboot,
 
@@ -498,6 +503,18 @@ enum UmountOp {
 }
 
 #[derive(clap::Subcommand, Debug)]
+enum Lifehide {
+    /// print pid/zygote/watcher diagnostic dump
+    Diag,
+    /// run one sanitize pass right now
+    RunOnce,
+    /// start the zygote watcher daemon
+    Start,
+    /// request the watcher to stop (writes kill switch)
+    Stop,
+}
+
+#[derive(clap::Subcommand, Debug)]
 enum Initrc {
     /// Regenerate preinit rc file and preinit dirs
     Refresh,
@@ -831,6 +848,34 @@ pub fn run() -> Result<()> {
         },
         Commands::Initrc { command } => match command {
             Initrc::Refresh => regenerate_preinit(),
+        },
+        Commands::Lifehide { command } => match command {
+            Lifehide::Diag => {
+                println!("{}", crate::soft_reboot_ext::lifehide::diag());
+                Ok(())
+            }
+            Lifehide::RunOnce => {
+                let ok = crate::soft_reboot_ext::lifehide::run_once("cli");
+                println!("run_once: {}", if ok { "ok" } else { "no-op" });
+                Ok(())
+            }
+            Lifehide::Start => {
+                if crate::soft_reboot_ext::lifehide::props_ready() {
+                    crate::soft_reboot_ext::lifehide::spawn_watcher("cli");
+                    println!("watcher spawned");
+                } else {
+                    println!("properties not ready yet");
+                }
+                Ok(())
+            }
+            Lifehide::Stop => {
+                if let Err(e) = crate::soft_reboot_ext::lifehide::request_stop() {
+                    println!("stop failed: {e}");
+                } else {
+                    println!("stop requested");
+                }
+                Ok(())
+            }
         },
     };
 
