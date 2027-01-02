@@ -32,6 +32,7 @@ jobs:
           - android16-6.12
           - android17-6.18-kg5
           - android17-6.18-kg6
+          - android18-7.3
     uses: ./.github/workflows/ddk-lkm.yml
     with:
       kmi: ${{ matrix.kmi }}

@@ -2,9 +2,9 @@
 
 set -e
 
-KMIS=(android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18)
-CLANGS=(clang-r416183b clang-r450784e clang-r450784e clang-r487747c clang-r487747c clang-r510928 clang-r536225 clang-r596125)
-RUSTS=(none none none none none none rust-1.82.0 rust-1.91.1.p4)
+KMIS=(android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18 android18-7.3)
+CLANGS=(clang-r416183b clang-r450784e clang-r450784e clang-r487747c clang-r487747c clang-r510928 clang-r536225 clang-r596125 clang-r596125)
+RUSTS=(none none none none none none rust-1.82.0 rust-1.91.1.p4 rust-1.98.1.p1)
 
 
 for i in "${!KMIS[@]}"; do
@@ -49,7 +49,7 @@ for i in "${!KMIS[@]}"; do
 
     make "O=$KDIR" gki_defconfig
     scripts/config --file "$KDIR/.config" -d LTO_CLANG -e LTO_NONE -d LTO_CLANG_THIN -d LTO_CLANG_FULL -d THINLTO
-    if [ "$kmi" == "android16-6.12" ] || [ "$kmi" == "android17-6.18" ]; then
+    if [ "$kmi" == "android16-6.12" ] || [ "$kmi" == "android17-6.18" ] || [ "$kmi" == "android18-7.3" ]; then
         scripts/config --file "$KDIR/.config" -e CONFIG_CFI_ICALL_NORMALIZE_INTEGERS
     fi
     make "O=$KDIR" modules_prepare
