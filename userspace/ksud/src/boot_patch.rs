@@ -19,9 +19,23 @@ use regex_lite::Regex;
 use crate::assets;
 use crate::feature_id::{FeatureId, parse_feature_id};
 
+/// Map `bootctl get-current-slot` output to the inactive slot.
+///
+/// Only "0" and "1" are valid. Anything else (empty output, another
+/// number, or unexpected text) is an error: guessing a target slot here
+/// could activate the wrong slot after an OTA.
+#[cfg(any(target_os = "android", test))]
+fn inactive_slot_from_bootctl_output(output: &str) -> Result<&'static str> {
+    match output.trim() {
+        "0" => Ok("1"),
+        "1" => Ok("0"),
+        other => bail!("bootctl get-current-slot returned unexpected output: {other:?}"),
+    }
+}
+
 #[cfg(target_os = "android")]
 mod android {
-    use super::Result;
+    use super::{Result, inactive_slot_from_bootctl_output};
     pub(super) use crate::defs::{BACKUP_FILENAME, KSU_BACKUP_DIR, KSU_BACKUP_FILE_PREFIX};
     use crate::defs::{DEFAULT_PACKAGE_NAME, KSU_TEMP_BACKUP_DIR_NAME};
     use android_bootimg::cpio::{Cpio, CpioEntry};
@@ -288,20 +302,28 @@ mod android {
         use crate::defs::ADB_DIR;
         let status = Command::new(BOOTCTL_PATH).arg("hal-info").status()?;
         if !status.success() {
+            eprintln!("Warning: bootctl hal-info failed ({status}), skipping post-OTA slot switch");
             return Ok(());
         }
 
-        let current_slot = Command::new(BOOTCTL_PATH)
+        let output = Command::new(BOOTCTL_PATH)
             .arg("get-current-slot")
-            .output()?
-            .stdout;
-        let current_slot = String::from_utf8(current_slot)?;
-        let current_slot = current_slot.trim();
-        let target_slot = i32::from(current_slot == "0");
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "bootctl get-current-slot failed ({})",
+            output.status
+        );
+        let current_slot = String::from_utf8(output.stdout)?;
+        let target_slot = inactive_slot_from_bootctl_output(&current_slot)?;
 
-        Command::new(BOOTCTL_PATH)
-            .arg(format!("set-active-boot-slot {target_slot}"))
+        let status = Command::new(BOOTCTL_PATH)
+            .args(["set-active-boot-slot", target_slot])
             .status()?;
+        ensure!(
+            status.success(),
+            "bootctl set-active-boot-slot {target_slot} failed ({status})"
+        );
 
         let post_fs_data = Path::new(ADB_DIR).join("post-fs-data.d");
         utils::ensure_dir_exists(&post_fs_data)?;
@@ -1264,7 +1286,23 @@ mod block_modules_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_kmi, parse_kmi};
+    use super::{format_kmi, inactive_slot_from_bootctl_output, parse_kmi};
+
+    #[test]
+    fn inactive_slot_accepts_zero_and_one() {
+        assert_eq!(inactive_slot_from_bootctl_output("0\n").unwrap(), "1");
+        assert_eq!(inactive_slot_from_bootctl_output(" 1 ").unwrap(), "0");
+    }
+
+    #[test]
+    fn inactive_slot_rejects_unexpected_output() {
+        for output in ["", "2", "-1", "a", "0 1"] {
+            assert!(
+                inactive_slot_from_bootctl_output(output).is_err(),
+                "expected {output:?} to be rejected"
+            );
+        }
+    }
 
     #[test]
     fn kmi_without_generation_split_is_unchanged() {
