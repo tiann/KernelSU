@@ -290,7 +290,8 @@ fun FloatingBottomBar(
         dampedDragAnimation.animateToValue(index.toFloat())
     }
 
-    val interactiveHighlight = remember(animationScope, tabWidthPx, dampedDragAnimation) {
+    val interactiveHighlight = remember(animationScope, tabWidthPx, dampedDragAnimation, isBlurEnabled) {
+        if (!isBlurEnabled) return@remember null
         InteractiveHighlight(
             animationScope = animationScope,
             position = { size, _ ->
@@ -357,7 +358,7 @@ fun FloatingBottomBar(
                     }
                 )
                 .then(
-                    if (isBlurEnabled) {
+                    if (interactiveHighlight != null) {
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else Modifier
                 )
@@ -371,7 +372,7 @@ fun FloatingBottomBar(
             }
         }
 
-        if (isBlurEnabled) {
+        if (interactiveHighlight != null) {
             CompositionLocalProvider(
                 LocalFloatingBottomBarTabScale provides {
                     lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
