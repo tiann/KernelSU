@@ -5,6 +5,7 @@ use log::{error, info};
 use prop_rs_android::resetprop::ResetProp;
 use prop_rs_android::sys_prop;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const fn resetprop() -> ResetProp {
@@ -137,7 +138,50 @@ fn connect_to_device(port: u16) -> Result<ADBTcpDevice> {
     bail!("Failed to connect to ADB device after {MAX_RETRIES} attempts")
 }
 
-pub fn run(port: u16, package_name: &String, allow_shell: bool) -> Result<()> {
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn resolve_module_path(path: &Path, working_dir: &Path) -> Result<PathBuf> {
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        working_dir.join(path)
+    };
+    path.canonicalize()
+        .with_context(|| format!("Failed to resolve kernel module {}", path.display()))
+}
+
+fn build_late_load_command(
+    self_path: &Path,
+    package_name: &str,
+    allow_shell: bool,
+    module: Option<&Path>,
+) -> String {
+    let mut command = format!(
+        "{} late-load --post-magica --package-name {}",
+        shell_quote(&self_path.to_string_lossy()),
+        shell_quote(package_name)
+    );
+    if allow_shell {
+        command.push_str(" --allow-shell");
+    }
+    if let Some(path) = module {
+        command.push_str(" --module ");
+        command.push_str(&shell_quote(&path.to_string_lossy()));
+    }
+    command
+}
+
+pub fn run(port: u16, package_name: &str, allow_shell: bool, module: Option<&Path>) -> Result<()> {
+    let module = if let Some(path) = module {
+        let working_dir =
+            std::env::current_dir().context("Failed to get current working directory")?;
+        Some(resolve_module_path(path, &working_dir)?)
+    } else {
+        None
+    };
+
     enable_adb_root(port)?;
 
     let mut device = connect_to_device(port)?;
@@ -148,13 +192,7 @@ pub fn run(port: u16, package_name: &String, allow_shell: bool) -> Result<()> {
     // The late-load process has full root + su domain and will:
     // 1. Load kernelsu.ko, enforce SELinux, run stage scripts
     // 2. Restore adb properties (disable adb root/tcp mode)
-    let allow_shell_arg = if allow_shell { " --allow-shell" } else { "" };
-    let cmd = format!(
-        "{} late-load --post-magica --package-name {}{}",
-        self_path.display(),
-        package_name,
-        allow_shell_arg
-    );
+    let cmd = build_late_load_command(&self_path, package_name, allow_shell, module.as_deref());
     info!("Executing '{cmd}' via adb shell...");
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -169,4 +207,68 @@ pub fn run(port: u16, package_name: &String, allow_shell: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_late_load_command, resolve_module_path};
+    use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn embedded_module_command_preserves_default_behavior() {
+        let command = build_late_load_command(
+            Path::new("/data/adb/ksud"),
+            "me.weishu.kernelsu",
+            false,
+            None,
+        );
+
+        assert_eq!(
+            command,
+            "'/data/adb/ksud' late-load --post-magica --package-name 'me.weishu.kernelsu'"
+        );
+    }
+
+    #[test]
+    fn explicit_module_and_allow_shell_are_forwarded() {
+        let command = build_late_load_command(
+            Path::new("/data/adb/ksud"),
+            "me.weishu.kernelsu",
+            true,
+            Some(Path::new("/data/local/tmp/custom'kernelsu.ko")),
+        );
+
+        assert_eq!(
+            command,
+            r"'/data/adb/ksud' late-load --post-magica --package-name 'me.weishu.kernelsu' --allow-shell --module '/data/local/tmp/custom'\''kernelsu.ko'"
+        );
+    }
+
+    #[test]
+    fn relative_module_path_is_resolved_before_forwarding() {
+        let working_dir = tempfile::tempdir().unwrap();
+        let nested_dir = working_dir.path().join("nested");
+        fs::create_dir(&nested_dir).unwrap();
+        let module_path = nested_dir.join("kernelsu.ko");
+        fs::write(&module_path, b"custom kernelsu module").unwrap();
+
+        let resolved =
+            resolve_module_path(Path::new("nested/kernelsu.ko"), working_dir.path()).unwrap();
+        let command = build_late_load_command(
+            Path::new("/data/adb/ksud"),
+            "me.weishu.kernelsu",
+            false,
+            Some(&resolved),
+        );
+
+        assert_eq!(resolved, module_path.canonicalize().unwrap());
+        assert_eq!(
+            command,
+            format!(
+                "'/data/adb/ksud' late-load --post-magica --package-name 'me.weishu.kernelsu' --module '{}'",
+                resolved.display()
+            )
+        );
+    }
 }
