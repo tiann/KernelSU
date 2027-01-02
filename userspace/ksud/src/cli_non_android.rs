@@ -15,10 +15,10 @@ struct Args {
 
 #[derive(clap::Subcommand, Debug)]
 enum Commands {
-    /// Patch boot or init_boot images to apply KernelSU
+    /// Patch boot, init_boot, or standalone ramdisk images to apply KernelSU
     BootPatch(BootPatchArgs),
 
-    /// Restore boot or init_boot images patched by KernelSU
+    /// Restore boot, init_boot, or standalone ramdisk images patched by KernelSU
     BootRestore(BootRestoreArgs),
 
     /// Patch KernelSU into a boot image

@@ -16,6 +16,7 @@ rust-embed = { version = "8", features = [
 ] }
 which = "8"
 sha1 = "0.11"
+libdeflater = "1"
 base16ct = { version = "1.0", features = ["alloc"] }
 sha256 = "1"
 tempfile = "3"
