@@ -51,7 +51,8 @@ private data class UninstallConfirmation(val type: UninstallType, val closing: B
 @Composable
 fun UninstallDialogMiuix(
     show: Boolean,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    restoreOnly: Boolean = false
 ) {
     val navigator = LocalNavigator.current
     var confirmation by rememberSaveable { mutableStateOf<UninstallConfirmation?>(null) }
@@ -93,7 +94,9 @@ fun UninstallDialogMiuix(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 insideMargin = PaddingValues(0.dp),
             ) {
-                uninstallActions.forEach { (type, action) ->
+                // In late-load (jailbreak) mode only restoring the stock
+                // image applies; see UninstallDialogMaterial.
+                uninstallActions.filterKeys { !restoreOnly || it == RESTORE_STOCK_IMAGE }.forEach { (type, action) ->
                     ArrowPreference(
                         modifier = if (type == PERMANENT) Modifier.dialogActionFocus(firstOptionFocus) else Modifier,
                         onClick = {
