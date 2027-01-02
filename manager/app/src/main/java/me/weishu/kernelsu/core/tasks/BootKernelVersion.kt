@@ -1,19 +1,23 @@
 package me.weishu.kernelsu.core.tasks
 
 import me.weishu.kernelsu.core.utils.DataSourceChannel
+import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.apache.commons.io.IOUtils
+import org.apache.commons.io.input.BoundedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.StandardOpenOption
+import java.util.Enumeration
 import java.util.zip.GZIPInputStream
 
 /**
@@ -56,9 +60,28 @@ object BootKernelVersion {
         return "$kmi-kg$chosen"
     }
 
+    /**
+     * Mirrors ksud's is_16k_image: "-16k" if the arm64 Image at [offset] uses 16K
+     * pages (header flags bits 1-2 == 2), which needs its own module build.
+     * The banner can be readable inside compressed data, so the image may be compressed.
+     */
+    fun pageSizeSuffix(image: ByteArray, offset: Int): String {
+        if (offset >= image.size) return ""
+        val header = ByteArray(64)
+        try {
+            IOUtils.read(openKernel(image, offset), header)
+        } catch (_: Exception) {
+            return ""
+        }
+        if (!startsWithAt(header, 56, arm64Magic)) return ""
+        return if ((header[24].toInt() shr 1) and 3 == 2) "-16k" else ""
+    }
+
+    private val arm64Magic = "ARMd".toByteArray()
     private val gzipMagic = byteArrayOf(0x1F, 0x8B.toByte())
     private val xzMagic = byteArrayOf(0xFD.toByte(), 0x37, 0x7A, 0x58, 0x5A, 0x00)
     private val lz4FrameMagic = byteArrayOf(0x04, 0x22, 0x4D, 0x18)
+    private val lz4LegacyMagic = byteArrayOf(0x02, 0x21, 0x4C, 0x18)
 
     fun parseKmiFromBoot(file: File): String? {
         FileChannel.open(file.toPath(), StandardOpenOption.READ).use { channel ->
@@ -129,7 +152,7 @@ object BootKernelVersion {
         // probe boundary.
         val scanFrom = maxOf(kernelOffset, fromPrefixOffset - KMI_SCAN_OVERLAP)
         if (scanFrom < kernelEnd) {
-            parseKmi(data, scanFrom, kernelEnd)?.let { return it }
+            parseKmi(data, scanFrom, kernelEnd, kernelOffset)?.let { return it }
         }
 
         // Compressed kernel: decompress the prefix so far; the banner usually
@@ -142,9 +165,10 @@ object BootKernelVersion {
     }
 
     /**
-     * Scans arbitrary bytes, e.g. a single op's uncompressed chunk.
+     * Scans arbitrary bytes, e.g. a single op's uncompressed chunk. The page
+     * size is unknown here, callers append [pageSizeSuffix].
      */
-    fun scanKmi(buffer: ByteArray): String? = parseKmi(buffer)
+    fun scanKmi(buffer: ByteArray): String? = parseKmi(buffer, imageOffset = null)
 
     /**
      * @return (kernel block offset, size), or null without a valid boot header.
@@ -164,7 +188,8 @@ object BootKernelVersion {
     private fun isCompressedKernel(data: ByteArray, offset: Int): Boolean {
         return startsWithAt(data, offset, gzipMagic) ||
             startsWithAt(data, offset, xzMagic) ||
-            startsWithAt(data, offset, lz4FrameMagic)
+            startsWithAt(data, offset, lz4FrameMagic) ||
+            startsWithAt(data, offset, lz4LegacyMagic)
     }
 
     private fun readRange(channel: FileChannel, position: Long, length: Long): ByteArray? {
@@ -183,7 +208,13 @@ object BootKernelVersion {
         return data
     }
 
-    private fun parseKmi(buffer: ByteArray, from: Int = 0, to: Int = buffer.size): String? {
+    /** [imageOffset] is where the kernel image starts in [buffer], or null if unknown. */
+    private fun parseKmi(
+        buffer: ByteArray,
+        from: Int = 0,
+        to: Int = buffer.size,
+        imageOffset: Int? = 0,
+    ): String? {
         val end = minOf(to, buffer.size)
         for (i in maxOf(0, from) until end - 3) {
             val b0 = buffer[i].toInt() and 0xFF
@@ -198,11 +229,12 @@ object BootKernelVersion {
             val nul = (i until end).firstOrNull { buffer[it] == 0.toByte() } ?: end
             val text = String(buffer, i, nul - i, StandardCharsets.UTF_8)
             kmiRegex.find(text)?.let { match ->
-                return formatKmi(
+                val base = formatKmi(
                     match.groupValues[2],
                     match.groupValues[1],
                     match.groupValues[3].toIntOrNull(),
                 )
+                return if (imageOffset != null) base + pageSizeSuffix(buffer, imageOffset) else base
             }
         }
         return null
@@ -210,16 +242,41 @@ object BootKernelVersion {
 
     private fun decompressPartial(data: ByteArray): ByteArray? {
         return try {
-            val stream = when {
-                startsWith(data, gzipMagic) -> GZIPInputStream(ByteArrayInputStream(data))
-                startsWith(data, xzMagic) -> XZCompressorInputStream(ByteArrayInputStream(data))
-                startsWith(data, lz4FrameMagic) -> FramedLZ4CompressorInputStream(ByteArrayInputStream(data))
-                else -> return null
-            }
-            stream.use { decompressPrefix(it) }
+            if (!isCompressedKernel(data, 0)) return null
+            openKernel(data, 0).use { decompressPrefix(it) }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Opens the kernel image at [offset], decompressing it if needed. */
+    private fun openKernel(data: ByteArray, offset: Int): InputStream {
+        val raw = ByteArrayInputStream(data, offset, data.size - offset)
+        return when {
+            startsWithAt(data, offset, gzipMagic) -> GZIPInputStream(raw)
+            startsWithAt(data, offset, xzMagic) -> XZCompressorInputStream(raw)
+            startsWithAt(data, offset, lz4FrameMagic) -> FramedLZ4CompressorInputStream(raw)
+            startsWithAt(data, offset, lz4LegacyMagic) -> openLegacyLz4(raw)
+            else -> raw
+        }
+    }
+
+    /** Legacy LZ4: a magic, then independent blocks that are prefixed with their size. */
+    private fun openLegacyLz4(raw: InputStream): InputStream {
+        raw.skip(4)
+        val blocks = generateSequence {
+            val size = ByteArray(4)
+            if (IOUtils.read(raw, size) < size.size) return@generateSequence null
+            val block = BoundedInputStream.builder()
+                .setInputStream(raw)
+                .setMaxCount(size.u32le(0))
+                .get()
+            BlockLZ4CompressorInputStream(block)
+        }.iterator()
+        return SequenceInputStream(object : Enumeration<InputStream> {
+            override fun hasMoreElements() = blocks.hasNext()
+            override fun nextElement() = blocks.next()
+        })
     }
 
     private fun decompressPrefix(input: InputStream): ByteArray? {
