@@ -29,6 +29,8 @@
 #include "selinux/selinux.h"
 #include "hook/syscall_hook.h"
 #include "hook/syscall_event_bridge.h"
+#include "hook/tp_marker.h"
+#include "infra/pidns.h"
 #include "preinit/preinit.h"
 
 // clang-format off
@@ -53,6 +55,7 @@ static const char KERNEL_SU_RC[] =
 
 static void stop_init_rc_hook();
 static void stop_execve_hook();
+static void ksu_ksud_handle_pidns_decided(void);
 
 static struct work_struct stop_input_hook_work;
 
@@ -160,7 +163,16 @@ void ksu_handle_execveat_ksud(const char *path, struct user_arg_ptr *argv)
     // https://cs.android.com/android/platform/superproject/+/android-16.0.0_r2:system/core/init/main.cpp;l=77
     if (unlikely(!memcmp(path, system_bin_init, sizeof(system_bin_init) - 1) && argv)) {
         char buf[16];
-        if (!init_second_stage_executed && check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) {
+        // Android's init re-execs itself as pid 1 of the namespace it runs in;
+        // the first such exec decides it, before preinit looks for init.
+        if (unlikely(!ksu_pidns_decided()) && !strcmp(path, system_bin_init) &&
+            (check_argv(*argv, 1, "selinux_setup", buf, sizeof(buf)) ||
+             check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) &&
+            ksu_pidns_handle_init_exec())
+            ksu_ksud_handle_pidns_decided();
+
+        if (!init_second_stage_executed && ksu_task_in_android_pidns(current) &&
+            check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) {
             pr_info("/system/bin/init second_stage executed\n");
             ksu_preinit_release();
             ksu_selinux_hide_handle_second_stage();
@@ -173,7 +185,8 @@ void ksu_handle_execveat_ksud(const char *path, struct user_arg_ptr *argv)
         }
     }
 
-    if (unlikely(first_zygote && !memcmp(path, app_process, sizeof(app_process) - 1) && argv)) {
+    if (unlikely(first_zygote && !memcmp(path, app_process, sizeof(app_process) - 1) && argv) &&
+        ksu_task_in_android_pidns(current)) {
         char buf[16];
         if (check_argv(*argv, 1, "-Xzygote", buf, sizeof(buf))) {
             pr_info("exec zygote, /data prepared, second_stage: %d\n", init_second_stage_executed);
@@ -409,6 +422,11 @@ static bool is_init_rc(struct file *fp)
         return false;
     }
 
+    // The syscall table variant of the hooks sees every task
+    if (!ksu_task_in_android_pidns(current)) {
+        return false;
+    }
+
     if (!d_is_reg(fp->f_path.dentry)) {
         return false;
     }
@@ -600,7 +618,7 @@ static long ksu_sys_read(const struct pt_regs *regs)
 }
 
 static long (*orig_sys_fstat)(const struct pt_regs *regs);
-static long ksu_sys_fstat(const struct pt_regs *regs)
+static long __nocfi ksu_sys_fstat_common(const struct pt_regs *regs, long (*orig)(const struct pt_regs *regs))
 {
     unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
     void __user *statbuf = (void __user *)PT_REGS_PARM2(regs);
@@ -617,7 +635,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
         fput(file);
     }
 
-    ret = orig_sys_fstat(regs);
+    ret = orig(regs);
 
     if (is_rc) {
         void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
@@ -639,6 +657,23 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
     return ret;
 }
 
+static long ksu_sys_fstat(const struct pt_regs *regs)
+{
+    return ksu_sys_fstat_common(regs, orig_sys_fstat);
+}
+
+// Dispatcher variants, only reached by marked tasks
+static long __nocfi ksu_hook_sys_read(int orig_nr, const struct pt_regs *regs)
+{
+    ksu_handle_sys_read(PT_REGS_SYSCALL_PARM1(regs), NULL, NULL);
+    return ksu_syscall_table[orig_nr](regs);
+}
+
+static long __nocfi ksu_hook_sys_fstat(int orig_nr, const struct pt_regs *regs)
+{
+    return ksu_sys_fstat_common(regs, ksu_syscall_table[orig_nr]);
+}
+
 static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
     unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
@@ -657,11 +692,52 @@ static void do_stop_input_hook(struct work_struct *work)
     unregister_kprobe(&input_event_kp);
 }
 
+/*
+ * The init.rc hooks wrap read() and fstat(). A syscall table entry wraps them
+ * for every task, and a task blocked in read() keeps returning into module
+ * text; on a container host that is any host daemon, which would crash after
+ * an rmmod. In a child pid namespace go through the dispatcher instead, which
+ * only Android's marked tasks reach. Either way Android's pid namespace must
+ * be known first, so a host load waits for Android's init exec.
+ */
+static bool init_rc_hook_pending;
+static bool init_rc_hook_dispatched;
+
+static void start_init_rc_hook(void)
+{
+    if (ksu_android_in_child_pidns()) {
+        ksu_register_syscall_hook(__NR_read, ksu_hook_sys_read);
+        ksu_register_syscall_hook(__NR_fstat, ksu_hook_sys_fstat);
+        init_rc_hook_dispatched = true;
+    } else {
+        ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
+        ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
+    }
+    pr_info("register init_rc syscall hook, dispatched: %d\n", init_rc_hook_dispatched);
+}
+
 static void stop_init_rc_hook()
 {
-    ksu_syscall_table_unhook(__NR_read);
-    ksu_syscall_table_unhook(__NR_fstat);
+    if (init_rc_hook_dispatched) {
+        ksu_unregister_syscall_hook(__NR_read);
+        ksu_unregister_syscall_hook(__NR_fstat);
+    } else {
+        ksu_syscall_table_unhook(__NR_read);
+        ksu_syscall_table_unhook(__NR_fstat);
+    }
     pr_info("unregister init_rc syscall hook\n");
+}
+
+// Android's init exec just decided its pid namespace, before second stage
+// reads init.rc
+static void ksu_ksud_handle_pidns_decided(void)
+{
+    ksu_mark_handle_pidns_decided();
+
+    if (init_rc_hook_pending) {
+        init_rc_hook_pending = false;
+        start_init_rc_hook();
+    }
 }
 
 void ksu_stop_input_hook_runtime(void)
@@ -679,8 +755,10 @@ void __init ksu_ksud_init()
 {
     int ret;
 
-    ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
-    ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
+    if (ksu_pidns_decided())
+        start_init_rc_hook();
+    else
+        init_rc_hook_pending = true;
 
     ret = register_kprobe(&input_event_kp);
     pr_info("ksud: input_event_kp: %d\n", ret);
@@ -693,7 +771,10 @@ void __exit ksu_ksud_exit()
     // TODO:
     // this should be done before unregister vfs_read_kp
     // stop_init_rc_hook();
+
     unregister_kprobe(&input_event_kp);
+    // The work runs module code; the kprobe can no longer queue it
+    cancel_work_sync(&stop_input_hook_work);
 
     if (module_rc_buf) {
         free_module_rc();

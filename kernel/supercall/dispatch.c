@@ -27,6 +27,7 @@
 #include "sulog/fd.h"
 #include "supercall/supercall.h"
 #include "infra/symbol_resolver.h"
+#include "infra/pidns.h"
 #include "preinit/preinit.h"
 
 static int do_grant_root(void __user *arg)
@@ -695,10 +696,19 @@ static int do_set_init_pgrp(void __user *arg)
 
     write_lock_irq(&tasklist_lock);
     struct task_struct *p = current->group_leader;
-    struct pid *init_group = task_pgrp(&init_task);
+    // Init keeps swapper's session and group (pgid 0) on a phone. In a child
+    // pid namespace those belong to the host, so use Android's init's own.
+    struct task_struct *android_init = &init_task;
+    if (ksu_android_in_child_pidns()) {
+        android_init = pid_task(find_pid_ns(1, ksu_android_pidns()), PIDTYPE_PID);
+        err = -ESRCH;
+        if (!android_init)
+            goto out;
+    }
+    struct pid *init_group = task_pgrp(android_init);
 
     err = -EPERM;
-    if (task_session(p) != task_session(&init_task))
+    if (task_session(p) != task_session(android_init))
         goto out;
 
     err = 0;
@@ -1010,6 +1020,12 @@ long ksu_supercall_handle_ioctl(const struct file *filp, unsigned int cmd, void 
 #ifdef CONFIG_KSU_DEBUG
     pr_info_ratelimited("ksu ioctl: cmd=0x%x from uid=%d\n", cmd, current_uid().val);
 #endif
+
+    // A container host's uids are not Android's, even with an fd passed to it
+    if (unlikely(!ksu_task_in_android_pidns(current))) {
+        pr_warn_ratelimited("ksu ioctl: denied cmd=0x%x outside Android's pid namespace\n", cmd);
+        return -EPERM;
+    }
 
     for (i = 0; ksu_ioctl_handlers[i].handler; i++) {
         if (cmd == ksu_ioctl_handlers[i].cmd) {

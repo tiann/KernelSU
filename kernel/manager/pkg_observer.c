@@ -9,6 +9,7 @@
 #include <linux/task_work.h>
 #include <linux/version.h>
 #include "klog.h" // IWYU pragma: keep
+#include "infra/pidns.h"
 #include "manager/throne_tracker.h"
 
 #define MASK_SYSTEM (FS_CREATE | FS_MOVE | FS_EVENT_ON_CHILD)
@@ -27,9 +28,9 @@ static void ksu_track_throne_tw_func(struct callback_head *cb)
 {
     kfree(cb);
     // Runs after exit_fs() if the task is exiting; path lookups would oops
-    if (current->flags & PF_EXITING)
-        return;
-    track_throne(false);
+    if (!(current->flags & PF_EXITING))
+        track_throne(false);
+    module_put(THIS_MODULE);
 }
 
 // Never scan from the fsnotify handler: fsnotify_mark_srcu and the rename's dir
@@ -42,6 +43,10 @@ static void ksu_defer_track_throne(void)
     struct callback_head *cb;
 
     if (!(current->flags & PF_KTHREAD)) {
+        // Keep the callback's module text until it ran; nothing to do if the
+        // module is already being unloaded
+        if (!try_module_get(THIS_MODULE))
+            return;
         cb = kzalloc(sizeof(*cb), GFP_KERNEL);
         if (cb) {
             cb->func = ksu_track_throne_tw_func;
@@ -49,6 +54,7 @@ static void ksu_defer_track_throne(void)
                 return;
             kfree(cb);
         }
+        module_put(THIS_MODULE);
     }
     pr_warn("defer track_throne failed, run it inline\n");
     track_throne(false);
@@ -62,6 +68,11 @@ static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask, struct i
     if (mask & FS_ISDIR)
         return 0;
     if (file_name->len == 13 && !memcmp(file_name->name, "packages.list", 13)) {
+        // A container host writing to Android's /data cannot resolve Android's paths
+        if (!ksu_task_in_android_pidns(current)) {
+            pr_info("packages.list changed outside Android, skip\n");
+            return 0;
+        }
         pr_info("packages.list detected: %d\n", mask);
         ksu_defer_track_throne();
     }

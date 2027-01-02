@@ -4,6 +4,7 @@
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/kprobes.h>
+#include <linux/module.h>
 #include <linux/pid.h>
 #include <linux/slab.h>
 #include <linux/syscalls.h>
@@ -13,6 +14,7 @@
 
 #include "uapi/supercall.h"
 #include "supercall/internal.h"
+#include "infra/pidns.h"
 #include "arch.h"
 #include "util.h"
 #include "klog.h" // IWYU pragma: keep
@@ -111,6 +113,7 @@ static void ksu_install_fd_tw_func(struct callback_head *cb)
     }
 
     kfree(tw);
+    module_put(THIS_MODULE);
 }
 
 static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
@@ -123,6 +126,10 @@ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
         struct ksu_install_fd_tw *tw;
         unsigned long arg4 = (unsigned long)PT_REGS_SYSCALL_PARM4(real_regs);
 
+        // The driver is Android's, not a container host's
+        if (!ksu_task_in_android_pidns(current))
+            return 0;
+
         tw = kzalloc(sizeof(*tw), GFP_ATOMIC);
         if (!tw)
             return 0;
@@ -130,7 +137,13 @@ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
         tw->outp = (int __user *)arg4;
         tw->cb.func = ksu_install_fd_tw_func;
 
+        // Keep the callback's module text until it ran
+        if (!try_module_get(THIS_MODULE)) {
+            kfree(tw);
+            return 0;
+        }
         if (task_work_add(current, &tw->cb, TWA_RESUME)) {
+            module_put(THIS_MODULE);
             kfree(tw);
             pr_warn("install fd add task_work failed\n");
         }

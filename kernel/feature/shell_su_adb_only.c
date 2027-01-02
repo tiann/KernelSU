@@ -5,6 +5,7 @@
 #include <linux/types.h>
 
 #include "feature/shell_su_adb_only.h"
+#include "infra/pidns.h"
 #include "policy/feature.h"
 #include "selinux/selinux.h"
 
@@ -21,6 +22,13 @@ static DEFINE_STATIC_KEY_FALSE(ksu_shell_su_adb_only);
 // Deny instead of walking an unbounded chain of ancestors
 #define MAX_ANCESTOR_DEPTH 128
 
+// Stop at init: orphans reparented to it are not attached to a session any
+// more. Ancestors outside Android (a container host) are never trusted.
+static bool is_ancestor_walk_end(struct task_struct *t)
+{
+    return t->pid <= 1 || ksu_is_android_init(t) || !ksu_task_in_android_pidns(t);
+}
+
 static bool has_trusted_ancestor(void)
 {
     struct task_struct *t;
@@ -28,8 +36,8 @@ static bool has_trusted_ancestor(void)
     bool found = false;
 
     rcu_read_lock();
-    // Stop at init: orphans reparented to it are not attached to a session any more
-    for (t = current; t->pid > 1 && depth < MAX_ANCESTOR_DEPTH; t = rcu_dereference(t->real_parent), depth++) {
+    for (t = current; !is_ancestor_walk_end(t) && depth < MAX_ANCESTOR_DEPTH;
+         t = rcu_dereference(t->real_parent), depth++) {
         const struct cred *cred = __task_cred(t);
         if (is_adbd(cred) || is_task_ksu_domain(cred)) {
             found = true;

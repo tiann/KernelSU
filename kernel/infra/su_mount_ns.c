@@ -19,6 +19,7 @@
 #include "klog.h" // IWYU pragma: keep
 #include "ksu.h"
 #include "infra/su_mount_ns.h"
+#include "infra/pidns.h"
 #include "util.h"
 
 extern int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags,
@@ -27,6 +28,7 @@ extern int path_mount(const char *dev_name, struct path *path, const char *type_
 // global mode , need CAP_SYS_ADMIN and CAP_SYS_CHROOT to perform setns
 static void ksu_mnt_ns_global(void)
 {
+    struct task_struct *pid1_task;
     // save current working directory as absolute path before setns
     char *pwd_path = NULL;
     char *pwd_buf = kmalloc(PATH_MAX, GFP_KERNEL);
@@ -51,20 +53,12 @@ static void ksu_mnt_ns_global(void)
 
 try_setns:
 
-    rcu_read_lock();
-    // &init_task is not init, but swapper/idle, which forks the init process
-    // so we need find init process
-    struct pid *pid_struct = find_pid_ns(1, &init_pid_ns);
-    if (unlikely(!pid_struct)) {
-        rcu_read_unlock();
-        pr_warn("failed to find pid_struct for PID 1\n");
-        goto out;
-    }
-
-    struct task_struct *pid1_task = get_pid_task(pid_struct, PIDTYPE_PID);
-    rcu_read_unlock();
+    // &init_task is not init, but swapper/idle, which forks the init process,
+    // and global pid 1 is a container host's init when Android runs in a child
+    // pid namespace. Never fall back to the host's mount namespace.
+    pid1_task = ksu_get_android_init();
     if (unlikely(!pid1_task)) {
-        pr_warn("failed to get task_struct for PID 1\n");
+        pr_warn("failed to get task_struct for Android's init\n");
         goto out;
     }
     struct path ns_path;
