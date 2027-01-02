@@ -1,4 +1,5 @@
 #include "selinux_hide.h"
+#include "infra/icall.h"
 #include "infra/symbol_resolver.h"
 #include "linux/jump_label.h"
 #include "linux/rcupdate.h"
@@ -105,10 +106,11 @@ static write_op_fn orig_context_write, orig_access_write;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(__VA_ARGS__)
+#define ksu_security_validate_transition_compat(...) KSU_ICALL(security_validate_transition_fn, __VA_ARGS__)
 #else
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(&selinux_state, __VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(&selinux_state, __VA_ARGS__)
+#define ksu_security_validate_transition_compat(...)                                                                   \
+    KSU_ICALL(security_validate_transition_fn, &selinux_state, __VA_ARGS__)
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
@@ -373,7 +375,7 @@ abort_change:
     return error;
 
 call_orig:
-    return ((setprocattr_fn)selinux_setprocattr_hook.original)(name, value, size);
+    return KSU_ICALL((setprocattr_fn)selinux_setprocattr_hook.original, name, value, size);
 }
 
 static int (*inode_doinit_with_dentry_fn)(struct inode *inode, struct dentry *dentry);
@@ -401,7 +403,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         goto call_orig;
 
     // Keep native force parsing for callers with CAP_MAC_ADMIN
-    if (!cap_capable_fn || !cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+    if (!cap_capable_fn || !KSU_ICALL(cap_capable_fn, current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
 
     sbsec = ksu_selinux_superblock(inode->i_sb);
@@ -422,7 +424,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         return PTR_ERR(isec);
     // Match backing_inode_security: keep old label if reload fails
     if (READ_ONCE(isec->initialized) != LABEL_INITIALIZED)
-        inode_doinit_with_dentry_fn(inode, dentry);
+        KSU_ICALL(inode_doinit_with_dentry_fn, inode, dentry);
 
     ad.type = LSM_AUDIT_DATA_DENTRY;
     ad.u.dentry = dentry;
@@ -451,7 +453,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         ab = audit_log_start(audit_context(), GFP_ATOMIC, AUDIT_SELINUX_ERR);
         if (ab) {
             audit_log_format(ab, "op=setxattr invalid_context=");
-            audit_log_n_untrustedstring_fn(ab, value, audit_size);
+            KSU_ICALL(audit_log_n_untrustedstring_fn, ab, value, audit_size);
             audit_log_end(ab);
         }
     }
@@ -470,11 +472,12 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
 
 call_orig:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)
-    return ((inode_setxattr_fn)selinux_inode_setxattr_hook.original)(idmap, dentry, name, value, size, flags);
+    return KSU_ICALL((inode_setxattr_fn)selinux_inode_setxattr_hook.original, idmap, dentry, name, value, size, flags);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)
-    return ((inode_setxattr_fn)selinux_inode_setxattr_hook.original)(mnt_userns, dentry, name, value, size, flags);
+    return KSU_ICALL((inode_setxattr_fn)selinux_inode_setxattr_hook.original, mnt_userns, dentry, name, value, size,
+                     flags);
 #else
-    return ((inode_setxattr_fn)selinux_inode_setxattr_hook.original)(dentry, name, value, size, flags);
+    return KSU_ICALL((inode_setxattr_fn)selinux_inode_setxattr_hook.original, dentry, name, value, size, flags);
 #endif
 }
 
@@ -1532,7 +1535,7 @@ static void __nocfi type_attribute_bounds_av(struct policydb *policydb, struct c
 
     /* audit masked permissions */
     if (security_dump_masked_av_fn)
-        security_dump_masked_av_fn(policydb, scontext, tcontext, tclass, masked, "bounds");
+        KSU_ICALL(security_dump_masked_av_fn, policydb, scontext, tcontext, tclass, masked, "bounds");
 }
 
 /*
@@ -1895,7 +1898,7 @@ static int __nocfi security_compute_av_user_with_policy(struct selinux_policy *p
     }
 
     if (context_struct_compute_av_fn) {
-        context_struct_compute_av_fn(policydb, scontext, tcontext, tclass, avd, NULL);
+        KSU_ICALL(context_struct_compute_av_fn, policydb, scontext, tcontext, tclass, avd, NULL);
     } else {
         context_struct_compute_av(policydb, scontext, tcontext, tclass, avd, NULL);
     }
