@@ -35,8 +35,18 @@ fn dump_process_info(label: &str) {
     );
 }
 
-pub fn run(package_name: &String, kmi: Option<String>, allow_shell: bool) -> Result<()> {
-    utils::daemonize(false)?;
+pub fn run(
+    package_name: &String,
+    kmi: Option<String>,
+    allow_shell: bool,
+    no_daemon: bool,
+) -> Result<()> {
+    // With --no-daemon the stages run in the foreground: the caller can wait
+    // for completion and read the actual result from the exit status instead
+    // of racing the daemonized child. reset_std below still runs either way.
+    if !no_daemon {
+        utils::daemonize(false)?;
+    }
     info!("late-load command triggered!");
     dump_process_info("late-load start");
 
